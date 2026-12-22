@@ -169,6 +169,9 @@ func WriteBigFile(folder, filename string, fileheader *multipart.FileHeader, mod
 
 // BuildPathToFileInsideVolume will take a volumeID and path, and build a full path on the host
 func BuildPathToFileInsideVolume(volumeID, filePath string) (string, error) {
+	if volumeID == "" || volumeID == "." || volumeID == ".." || strings.ContainsAny(volumeID, "/\\") {
+		return "", errors.New("Invalid volume identifier")
+	}
 	if !isValidPath(filePath) {
 		return "", errors.New("Invalid path. Ensure that the path do not contain '..' elements")
 	}

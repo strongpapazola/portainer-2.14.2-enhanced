@@ -112,7 +112,7 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, request *http.Request) {
 	case strings.HasPrefix(request.URL.Path, "/host"):
 		h.hostHandler.ServeHTTP(rw, request)
 	case strings.HasPrefix(request.URL.Path, "/browse"):
-		h.browseHandler.ServeHTTP(rw, request)
+		http.NotFound(rw, request)
 	case strings.HasPrefix(request.URL.Path, "/websocket"):
 		h.webSocketHandler.ServeHTTP(rw, request)
 	case strings.HasPrefix(request.URL.Path, "/kubernetes"):

@@ -3,6 +3,8 @@ package handler
 import (
 	"net/http"
 	"strings"
+
+	"github.com/portainer/agent"
 )
 
 // ServeHTTPV1 is the HTTP router for all v1 api requests.
@@ -13,6 +15,10 @@ func (h *Handler) ServeHTTPV1(rw http.ResponseWriter, request *http.Request) {
 	case strings.HasPrefix(request.URL.Path, "/v1/host"):
 		http.StripPrefix("/v1", h.hostHandler).ServeHTTP(rw, request)
 	case strings.HasPrefix(request.URL.Path, "/v1/browse"):
+		if h.containerPlatform == agent.PlatformKubernetes {
+			http.NotFound(rw, request)
+			return
+		}
 		http.StripPrefix("/v1", h.browseHandlerV1).ServeHTTP(rw, request)
 	case strings.HasPrefix(request.URL.Path, "/v1/websocket"):
 		http.StripPrefix("/v1", h.webSocketHandler).ServeHTTP(rw, request)
