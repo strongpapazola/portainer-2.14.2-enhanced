@@ -113,7 +113,7 @@ angular.module('portainer.docker').controller('KubernetesApplicationsDatatableCo
     };
 
     this.hasConfigurationSecrets = function (item) {
-      return item.Configurations && item.Configurations.some((config) => config.Data && config.Type === KubernetesConfigurationTypes.SECRET);
+      return item.Configurations && item.Configurations.some((config) => config.Type === KubernetesConfigurationTypes.SECRET);
     };
 
     /**

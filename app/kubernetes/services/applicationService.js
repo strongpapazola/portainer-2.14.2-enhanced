@@ -150,15 +150,6 @@ class KubernetesApplicationService {
   async getAllAsync(namespace) {
     const namespaces = namespace ? [namespace] : _.map(await this.KubernetesNamespaceService.get(), 'Name');
 
-    const convertToApplication = (item, converterFunc, services, pods, ingresses) => {
-      const service = KubernetesServiceHelper.findApplicationBoundService(services, item);
-      const servicesFound = KubernetesServiceHelper.findApplicationBoundServices(services, item);
-      const application = converterFunc(item, pods, service, ingresses);
-      application.Containers = KubernetesApplicationHelper.associateContainersAndApplication(application);
-      application.Services = servicesFound;
-      return application;
-    };
-
     const res = await Promise.all(
       _.map(namespaces, async (ns) => {
         const [deployments, daemonSets, statefulSets, services, pods, ingresses, autoScalers] = await Promise.all([
@@ -171,34 +162,51 @@ class KubernetesApplicationService {
           this.KubernetesHorizontalPodAutoScalerService.get(ns),
         ]);
 
-        const deploymentApplications = _.map(deployments, (item) =>
-          convertToApplication(item, KubernetesApplicationConverter.apiDeploymentToApplication, services, pods, ingresses)
-        );
-        const daemonSetApplications = _.map(daemonSets, (item) => convertToApplication(item, KubernetesApplicationConverter.apiDaemonSetToApplication, services, pods, ingresses));
-        const statefulSetApplications = _.map(statefulSets, (item) =>
-          convertToApplication(item, KubernetesApplicationConverter.apiStatefulSetToapplication, services, pods, ingresses)
-        );
-
-        const boundPods = _.concat(_.flatMap(deploymentApplications, 'Pods'), _.flatMap(daemonSetApplications, 'Pods'), _.flatMap(statefulSetApplications, 'Pods'));
-        const unboundPods = _.without(pods, ...boundPods);
-        const nakedPodsApplications = _.map(unboundPods, (item) => convertToApplication(item, KubernetesApplicationConverter.apiPodToApplication, services, pods, ingresses));
-
-        const applications = _.concat(deploymentApplications, daemonSetApplications, statefulSetApplications, nakedPodsApplications);
-        _.forEach(applications, (app) => {
-          app.Pods = _.map(app.Pods, (item) => KubernetesPodConverter.apiToModel(item));
-        });
-        await Promise.all(
-          _.forEach(applications, async (application) => {
-            const boundScaler = KubernetesHorizontalPodAutoScalerHelper.findApplicationBoundScaler(autoScalers, application);
-            const scaler = boundScaler ? await this.KubernetesHorizontalPodAutoScalerService.get(ns, boundScaler.Name) : undefined;
-            application.AutoScaler = scaler;
-            application.Ingresses = await this.KubernetesIngressService.get(ns);
-          })
-        );
-        return applications;
+        return this.toApplications({ deployments, daemonSets, statefulSets, services, pods, ingresses, autoScalers });
       })
     );
     return _.flatten(res);
+  }
+
+  toApplications({ deployments, daemonSets, statefulSets, services, pods, ingresses, autoScalers }) {
+    const convertToApplication = (item, converterFunc) => {
+      const service = KubernetesServiceHelper.findApplicationBoundService(services, item);
+      const servicesFound = KubernetesServiceHelper.findApplicationBoundServices(services, item);
+      const application = converterFunc(item, pods, service, ingresses);
+      application.Containers = KubernetesApplicationHelper.associateContainersAndApplication(application);
+      application.Services = servicesFound;
+      return application;
+    };
+
+    const deploymentApplications = _.map(deployments, (item) =>
+      convertToApplication(item, KubernetesApplicationConverter.apiDeploymentToApplication)
+    );
+    const daemonSetApplications = _.map(daemonSets, (item) =>
+      convertToApplication(item, KubernetesApplicationConverter.apiDaemonSetToApplication)
+    );
+    const statefulSetApplications = _.map(statefulSets, (item) =>
+      convertToApplication(item, KubernetesApplicationConverter.apiStatefulSetToapplication)
+    );
+
+    const boundPods = _.concat(
+      _.flatMap(deploymentApplications, 'Pods'),
+      _.flatMap(daemonSetApplications, 'Pods'),
+      _.flatMap(statefulSetApplications, 'Pods')
+    );
+    const bound = new Set(boundPods);
+    const unboundPods = pods.filter((pod) => !bound.has(pod));
+    const nakedPodsApplications = _.map(unboundPods, (item) =>
+      convertToApplication(item, KubernetesApplicationConverter.apiPodToApplication)
+    );
+
+    const applications = _.concat(deploymentApplications, daemonSetApplications, statefulSetApplications, nakedPodsApplications);
+    _.forEach(applications, (app) => {
+      app.Pods = _.map(app.Pods, (item) => KubernetesPodConverter.apiToModel(item));
+      app.AutoScaler = KubernetesHorizontalPodAutoScalerHelper.findApplicationBoundScaler(autoScalers, app);
+      app.Ingresses = ingresses;
+    });
+
+    return applications;
   }
 
   get(namespace, name) {

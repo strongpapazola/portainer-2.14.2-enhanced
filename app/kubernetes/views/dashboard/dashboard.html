@@ -32,54 +32,54 @@
   </div>
 
   <div class="row">
-    <div class="col-xs-12 col-md-6" ng-if="ctrl.pools" data-cy="k8sDashboard-namespaces">
+    <div class="col-xs-12 col-md-6" ng-if="ctrl.summary" data-cy="k8sDashboard-namespaces">
       <a ui-sref="kubernetes.resourcePools">
         <rd-widget>
           <rd-widget-body>
             <div class="widget-icon blue pull-left">
               <i class="fa fa-layer-group"></i>
             </div>
-            <div class="title">{{ ctrl.pools.length }}</div>
-            <div class="comment">{{ ctrl.pools.length === 1 ? 'Namespace' : 'Namespaces' }}</div>
+            <div class="title">{{ ctrl.summary.namespaces }}</div>
+            <div class="comment">{{ ctrl.summary.namespaces === 1 ? 'Namespace' : 'Namespaces' }}</div>
           </rd-widget-body>
         </rd-widget>
       </a>
     </div>
-    <div class="col-xs-12 col-md-6" ng-if="ctrl.applications" data-cy="k8sDashboard-applications">
+    <div class="col-xs-12 col-md-6" ng-if="ctrl.summary" data-cy="k8sDashboard-applications">
       <a ui-sref="kubernetes.applications">
         <rd-widget>
           <rd-widget-body>
             <div class="widget-icon blue pull-left">
               <i class="fa fa-laptop-code"></i>
             </div>
-            <div class="title">{{ ctrl.applications.length }}</div>
-            <div class="comment">{{ ctrl.applications.length === 1 ? 'Application' : 'Applications' }}</div>
+            <div class="title">{{ ctrl.summary.applications }}</div>
+            <div class="comment">{{ ctrl.summary.applications === 1 ? 'Application' : 'Applications' }}</div>
           </rd-widget-body>
         </rd-widget>
       </a>
     </div>
-    <div class="col-xs-12 col-md-6" ng-if="ctrl.configurations" data-cy="k8sDashboard-configurations">
+    <div class="col-xs-12 col-md-6" ng-if="ctrl.summary" data-cy="k8sDashboard-configurations">
       <a ui-sref="kubernetes.configurations">
         <rd-widget>
           <rd-widget-body>
             <div class="widget-icon blue pull-left">
               <i class="fa fa-file-code"></i>
             </div>
-            <div class="title">{{ ctrl.configurations.length }}</div>
-            <div class="comment">{{ ctrl.configurations.length === 1 ? 'Configuration' : 'Configurations' }}</div>
+            <div class="title">{{ ctrl.summary.configurations }}</div>
+            <div class="comment">{{ ctrl.summary.configurations === 1 ? 'Configuration' : 'Configurations' }}</div>
           </rd-widget-body>
         </rd-widget>
       </a>
     </div>
-    <div class="col-xs-12 col-md-6" ng-if="ctrl.volumes" data-cy="k8sDashboard-volumes">
+    <div class="col-xs-12 col-md-6" ng-if="ctrl.summary" data-cy="k8sDashboard-volumes">
       <a ui-sref="kubernetes.volumes">
         <rd-widget>
           <rd-widget-body>
             <div class="widget-icon blue pull-left">
               <i class="fa fa-database"></i>
             </div>
-            <div class="title">{{ ctrl.volumes.length }}</div>
-            <div class="comment">{{ ctrl.volumes.length === 1 ? 'Volume' : 'Volumes' }}</div>
+            <div class="title">{{ ctrl.summary.volumes }}</div>
+            <div class="comment">{{ ctrl.summary.volumes === 1 ? 'Volume' : 'Volumes' }}</div>
           </rd-widget-body>
         </rd-widget>
       </a>

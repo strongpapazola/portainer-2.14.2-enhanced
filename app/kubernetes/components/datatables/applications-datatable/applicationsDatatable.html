@@ -251,7 +251,7 @@
                     published-url="{{ $ctrl.getPublishedUrl(item) }}"
                   ></kubernetes-applications-datatable-url>
                   <kubernetes-applications-datatable-details
-                    ng-if="$ctrl.hasConfigurationSecrets(item)"
+                    ng-if="$ctrl.isItemExpanded(item) && $ctrl.hasConfigurationSecrets(item)"
                     configurations="item.Configurations"
                   ></kubernetes-applications-datatable-details>
                 </span>

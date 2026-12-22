@@ -3,17 +3,21 @@ import _ from 'lodash-es';
 import KubernetesStackHelper from 'Kubernetes/helpers/stackHelper';
 import KubernetesApplicationHelper from 'Kubernetes/helpers/application';
 import KubernetesConfigurationHelper from 'Kubernetes/helpers/configurationHelper';
-import { KubernetesApplicationTypes } from 'Kubernetes/models/application/models';
-import { KubernetesPortainerApplicationStackNameLabel } from 'Kubernetes/models/application/models';
+import { KubernetesApplicationTypes, KubernetesPortainerApplicationStackNameLabel } from 'Kubernetes/models/application/models';
+import { KubernetesConfigurationTypes } from 'Kubernetes/models/configuration/models';
+import { KubernetesIngressConverter } from 'Kubernetes/ingress/converter';
+import { KubernetesHorizontalPodAutoScalerConverter } from 'Kubernetes/horizontal-pod-auto-scaler/converter';
+import { updateNamespaces } from 'Kubernetes/store/namespace';
 class KubernetesApplicationsController {
   /* @ngInject */
-  constructor($async, $state, Notifications, KubernetesApplicationService, HelmService, KubernetesConfigurationService, Authentication, ModalService, LocalStorage, StackService) {
+  constructor($async, $http, $state, API_ENDPOINT_ENDPOINTS, Notifications, KubernetesApplicationService, HelmService, Authentication, ModalService, LocalStorage, StackService) {
     this.$async = $async;
+    this.$http = $http;
     this.$state = $state;
+    this.apiUrl = API_ENDPOINT_ENDPOINTS;
     this.Notifications = Notifications;
     this.KubernetesApplicationService = KubernetesApplicationService;
     this.HelmService = HelmService;
-    this.KubernetesConfigurationService = KubernetesConfigurationService;
     this.Authentication = Authentication;
     this.ModalService = ModalService;
     this.LocalStorage = LocalStorage;
@@ -130,9 +134,29 @@ class KubernetesApplicationsController {
 
   async getApplicationsAsync() {
     try {
-      const [applications, configurations] = await Promise.all([this.KubernetesApplicationService.get(), this.KubernetesConfigurationService.get()]);
-      const configuredApplications = KubernetesConfigurationHelper.getApplicationConfigurations(applications, configurations);
-      const { helmApplications, nonHelmApplications } = KubernetesApplicationHelper.getNestedApplications(configuredApplications);
+      const { data } = await this.$http.get(`${this.apiUrl}/${this.endpoint.Id}/kubernetes/portainer/applications`);
+      updateNamespaces(data.namespaces);
+
+      const resources = _.mapValues(data.resources, (items) => _.groupBy(items, 'metadata.namespace'));
+      const applications = data.namespaces.flatMap(({ Name: namespace }) => {
+        const ingresses = (resources.ingresses[namespace] || []).flatMap((item) => KubernetesIngressConverter.apiToModel(item));
+        const autoScalers = (resources.horizontalpodautoscalers[namespace] || []).map((item) => KubernetesHorizontalPodAutoScalerConverter.apiToModel(item));
+        const workloads = this.KubernetesApplicationService.toApplications({
+          deployments: resources.deployments[namespace] || [],
+          daemonSets: resources.daemonsets[namespace] || [],
+          statefulSets: resources.statefulsets[namespace] || [],
+          services: resources.services[namespace] || [],
+          pods: resources.pods[namespace] || [],
+          ingresses,
+          autoScalers,
+        });
+        const configurations = [
+          ...(resources.configmaps[namespace] || []).map(({ metadata }) => ({ Name: metadata.name, Namespace: namespace, Type: KubernetesConfigurationTypes.CONFIGMAP })),
+          ...(resources.secrets[namespace] || []).map(({ metadata }) => ({ Name: metadata.name, Namespace: namespace, Type: KubernetesConfigurationTypes.SECRET })),
+        ];
+        return KubernetesConfigurationHelper.getApplicationConfigurations(workloads, configurations);
+      });
+      const { helmApplications, nonHelmApplications } = KubernetesApplicationHelper.getNestedApplications(applications);
 
       this.state.applications = [...helmApplications, ...nonHelmApplications];
       this.state.stacks = KubernetesStackHelper.stacksFromApplications(applications);

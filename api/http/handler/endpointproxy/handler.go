@@ -1,6 +1,8 @@
 package endpointproxy
 
 import (
+	"net/http"
+
 	"github.com/gorilla/mux"
 	httperror "github.com/portainer/libhttp/error"
 	portainer "github.com/portainer/portainer/api"
@@ -28,6 +30,10 @@ func NewHandler(bouncer *security.RequestBouncer) *Handler {
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.proxyRequestsToAzureAPI)))
 	h.PathPrefix("/{id}/docker").Handler(
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.proxyRequestsToDockerAPI)))
+	h.Handle("/{id}/kubernetes/portainer/dashboard",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.kubernetesDashboard))).Methods(http.MethodGet)
+	h.Handle("/{id}/kubernetes/portainer/applications",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.kubernetesApplications))).Methods(http.MethodGet)
 	h.PathPrefix("/{id}/kubernetes").Handler(
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.proxyRequestsToKubernetesAPI)))
 	h.PathPrefix("/{id}/agent/docker").Handler(
