@@ -79,7 +79,22 @@ func (handler *Handler) stackList(w http.ResponseWriter, r *http.Request) *httpe
 			userTeamIDs = append(userTeamIDs, membership.TeamID)
 		}
 
-		stacks = authorization.FilterAuthorizedStacks(stacks, user, userTeamIDs)
+		groups, err := handler.DataStore.EndpointGroup().EndpointGroups()
+		if err != nil {
+			return &httperror.HandlerError{http.StatusInternalServerError, "Unable to retrieve environment groups", err}
+		}
+
+		allowedEndpoints := make(map[portainer.EndpointID]bool)
+		for _, endpoint := range security.FilterEndpoints(endpoints, groups, securityContext) {
+			allowedEndpoints[endpoint.ID] = true
+		}
+		visible := make([]portainer.Stack, 0, len(stacks))
+		for _, stack := range stacks {
+			if allowedEndpoints[stack.EndpointID] {
+				visible = append(visible, stack)
+			}
+		}
+		stacks = authorization.FilterAuthorizedStacks(visible, user, userTeamIDs)
 	}
 
 	for _, stack := range stacks {

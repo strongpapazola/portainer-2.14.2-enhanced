@@ -78,15 +78,8 @@ func (handler *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) *htt
 		return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to find a stack with the specified identifier inside the database", Err: err}
 	}
 
-	// TODO: this is a work-around for stacks created with Portainer version >= 1.17.1
-	// The EndpointID property is not available for these stacks, this API environment(endpoint)
-	// can use the optional EndpointID query parameter to associate a valid environment(endpoint) identifier to the stack.
-	endpointID, err := request.RetrieveNumericQueryParameter(r, "endpointId", true)
-	if err != nil {
-		return &httperror.HandlerError{StatusCode: http.StatusBadRequest, Message: "Invalid query parameter: endpointId", Err: err}
-	}
-	if endpointID != int(stack.EndpointID) {
-		stack.EndpointID = portainer.EndpointID(endpointID)
+	if endpointErr := resolveStackEndpoint(r, stack); endpointErr != nil {
+		return endpointErr
 	}
 
 	endpoint, err := handler.DataStore.Endpoint().Endpoint(stack.EndpointID)
@@ -147,6 +140,29 @@ func (handler *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) *htt
 	}
 
 	return response.JSON(w, stack)
+}
+
+func resolveStackEndpoint(r *http.Request, stack *portainer.Stack) *httperror.HandlerError {
+	endpointID, err := request.RetrieveNumericQueryParameter(r, "endpointId", true)
+	if err != nil || endpointID < 0 {
+		return &httperror.HandlerError{StatusCode: http.StatusBadRequest, Message: "Invalid query parameter: endpointId", Err: err}
+	}
+
+	if stack.EndpointID != 0 {
+		if endpointID != 0 && portainer.EndpointID(endpointID) != stack.EndpointID {
+			return &httperror.HandlerError{StatusCode: http.StatusBadRequest, Message: "Environment does not match the stack", Err: errors.New("stack environment mismatch")}
+		}
+		return nil
+	}
+	if endpointID == 0 {
+		return &httperror.HandlerError{StatusCode: http.StatusBadRequest, Message: "Missing environment identifier for legacy stack", Err: errors.New("legacy stack requires endpointId")}
+	}
+	securityContext, err := security.RetrieveRestrictedRequestContext(r)
+	if err != nil || !securityContext.IsAdmin {
+		return &httperror.HandlerError{StatusCode: http.StatusForbidden, Message: "Permission denied to associate a legacy stack", Err: err}
+	}
+	stack.EndpointID = portainer.EndpointID(endpointID)
+	return nil
 }
 
 func (handler *Handler) updateAndDeployStack(r *http.Request, stack *portainer.Stack, endpoint *portainer.Endpoint) *httperror.HandlerError {

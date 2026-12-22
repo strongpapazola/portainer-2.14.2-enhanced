@@ -99,6 +99,8 @@ func (transport *Transport) ProxyDockerRequest(request *http.Request) (*http.Res
 	}
 
 	switch {
+	case strings.HasPrefix(requestPath, "/browse/"), strings.HasPrefix(requestPath, "/v1/browse/"), strings.HasPrefix(requestPath, "/v2/browse/"):
+		return transport.proxyBrowseRequest(request)
 	case strings.HasPrefix(requestPath, "/configs"):
 		return transport.proxyConfigRequest(request)
 	case strings.HasPrefix(requestPath, "/containers"):
@@ -144,26 +146,32 @@ func (transport *Transport) executeDockerRequest(request *http.Request) (*http.R
 	return response, err
 }
 
+func (transport *Transport) proxyBrowseRequest(r *http.Request) (*http.Response, error) {
+	volumeName := r.URL.Query().Get("volumeID")
+	if strings.HasPrefix(r.URL.Path, "/v1/browse/") {
+		segments := strings.Split(r.URL.Path, "/")
+		if len(segments) != 5 {
+			return utils.WriteAccessDeniedResponse()
+		}
+		volumeName = segments[3]
+	}
+	if volumeName == "" {
+		return transport.administratorOperation(r)
+	}
+	if volumeName == "." || volumeName == ".." || strings.ContainsAny(volumeName, "/\\") {
+		return utils.WriteAccessDeniedResponse()
+	}
+	resourceID, err := transport.getVolumeResourceID(volumeName)
+	if err != nil {
+		return nil, err
+	}
+	return transport.restrictedResourceOperation(r, resourceID, volumeName, portainer.VolumeResourceControl, true)
+}
+
 func (transport *Transport) proxyAgentRequest(r *http.Request) (*http.Response, error) {
 	requestPath := strings.TrimPrefix(r.URL.Path, "/v2")
 
 	switch {
-	case strings.HasPrefix(requestPath, "/browse"):
-		// host file browser request
-		volumeIDParameter, found := r.URL.Query()["volumeID"]
-		if !found || len(volumeIDParameter) < 1 {
-			return transport.administratorOperation(r)
-		}
-
-		volumeName := volumeIDParameter[0]
-
-		resourceID, err := transport.getVolumeResourceID(volumeName)
-		if err != nil {
-			return nil, err
-		}
-
-		// volume browser request
-		return transport.restrictedResourceOperation(r, resourceID, volumeName, portainer.VolumeResourceControl, true)
 	case strings.HasPrefix(requestPath, "/dockerhub"):
 		requestPath, registryIdString := path.Split(r.URL.Path)
 
