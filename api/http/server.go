@@ -310,6 +310,8 @@ func (server *Server) Start() error {
 		WebhookHandler:         webhookHandler,
 	}
 
+	endpointProxyHandler.PageAPI = server.Handler
+
 	handler := adminMonitor.WithRedirect(offlineGate.WaitingMiddleware(time.Minute, server.Handler))
 	if server.HTTPEnabled {
 		go func() {

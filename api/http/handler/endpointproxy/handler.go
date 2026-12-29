@@ -21,6 +21,7 @@ type Handler struct {
 	ReverseTunnelService portainer.ReverseTunnelService
 	Status               *portainer.Status
 	DemoService          *demo.Service
+	PageAPI              http.Handler
 	overviewSlots        chan struct{}
 }
 
@@ -35,6 +36,8 @@ func NewHandler(bouncer *security.RequestBouncer) *Handler {
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.proxyRequestsToAzureAPI)))
 	h.PathPrefix("/{id}/docker").Handler(
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.proxyRequestsToDockerAPI)))
+	h.Handle("/{id}/kubernetes/portainer/page",
+		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.kubernetesPage))).Methods(http.MethodGet)
 	h.Handle("/{id}/kubernetes/portainer/dashboard",
 		bouncer.AuthenticatedAccess(httperror.LoggerHandler(h.kubernetesDashboard))).Methods(http.MethodGet)
 	h.Handle("/{id}/kubernetes/portainer/applications",

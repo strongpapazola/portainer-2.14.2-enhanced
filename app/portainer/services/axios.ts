@@ -2,6 +2,7 @@ import axiosOrigin, { AxiosError, AxiosRequestConfig } from 'axios';
 import { loadProgressBar } from 'axios-progress-bar';
 
 import 'axios-progress-bar/dist/nprogress.css';
+import { readPageResponse } from '@/kubernetes/pageData';
 import PortainerError from '@/portainer/error';
 import { get as localStorageGet } from '@/portainer/hooks/useLocalStorage';
 
@@ -22,6 +23,33 @@ axios.interceptors.request.use(async (config) => {
   const jwt = localStorageGet('JWT', '');
   if (jwt) {
     newConfig.headers.Authorization = `Bearer ${jwt}`;
+  }
+
+  if (config.baseURL === 'api' && config.url && !config.params) {
+    const hit = readPageResponse(
+      config.method || 'get',
+      `api/${config.url.replace(/^\//, '')}`,
+      undefined
+    );
+    if (hit) {
+      newConfig.adapter = async (request) => {
+        const response = {
+          config: request,
+          headers: { 'content-type': hit.type },
+          status: hit.status,
+          statusText: String(hit.status),
+          data: hit.value,
+        };
+        if (hit.status >= 400) {
+          throw Object.assign(new Error('Kubernetes page read failed'), {
+            isAxiosError: true,
+            config: request,
+            response,
+          });
+        }
+        return response;
+      };
+    }
   }
 
   return newConfig;

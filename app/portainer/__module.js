@@ -1,5 +1,5 @@
 import _ from 'lodash-es';
-import { isDashboardTransition, loadDashboard } from 'Kubernetes/views/dashboard/dashboardData';
+import { isKubernetesPage, loadPage } from 'Kubernetes/pageData';
 
 import './rbac';
 import componentsModule from './components';
@@ -67,7 +67,7 @@ angular
             }
             try {
               const dashboardContext =
-                isDashboardTransition($transition$) && Authentication.isAuthenticated() ? (await loadDashboard($transition$, $http, API_ENDPOINT_ENDPOINTS)).context : undefined;
+                isKubernetesPage($transition$.to().name) && Authentication.isAuthenticated() ? (await loadPage($transition$, $http, API_ENDPOINT_ENDPOINTS)).context : undefined;
               const loggedIn = await initAuthentication(authManager, Authentication, $rootScope, $state, dashboardContext);
               await StateManager.initialize(dashboardContext);
               if (!loggedIn && isTransitionRequiresAuthentication($state.transition)) {
@@ -99,8 +99,8 @@ angular
               try {
                 const endpointId = +$transition$.params().endpointId;
 
-                const endpoint = isDashboardTransition($transition$)
-                  ? (await loadDashboard($transition$, $http, API_ENDPOINT_ENDPOINTS)).context.endpoint
+                const endpoint = isKubernetesPage($transition$.to().name)
+                  ? (await loadPage($transition$, $http, API_ENDPOINT_ENDPOINTS)).context.endpoint
                   : await EndpointService.endpoint(endpointId);
                 if ((endpoint.Type === 4 || endpoint.Type === 7) && !endpoint.EdgeAssociated && !endpoint.EdgeID) {
                   $state.go('portainer.endpoints.endpoint', { id: endpoint.Id });
@@ -111,7 +111,7 @@ angular
 
                 return endpoint;
               } catch (e) {
-                if (isDashboardTransition($transition$)) {
+                if (isKubernetesPage($transition$.to().name)) {
                   if (e.status === 401) {
                     $state.go('portainer.logout', { error: 'Your session has expired' });
                     throw e;

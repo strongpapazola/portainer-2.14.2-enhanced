@@ -123,12 +123,15 @@ func (reader kubeOverviewReader) get(ctx context.Context, path, accept string, o
 	return res.StatusCode, nil
 }
 
-func (reader kubeOverviewReader) namespaces(ctx context.Context, isAdmin bool) ([]namespaceSummary, error) {
+func (reader kubeOverviewReader) visibleNamespaces(ctx context.Context, isAdmin bool) ([]v1.Namespace, error) {
 	var list v1.NamespaceList
 	if _, err := reader.get(ctx, "/api/v1/namespaces", kubeJSON, &list); err != nil {
 		return nil, err
 	}
-	visible := make([]namespaceSummary, len(list.Items))
+	if len(list.Items) > 4096 {
+		return nil, errors.New("Too many Kubernetes namespaces")
+	}
+	visible := make([]v1.Namespace, len(list.Items))
 	err := parallelOverviewQueries(ctx, len(list.Items), func(ctx context.Context, i int) error {
 		ns := list.Items[i]
 		if !isAdmin {
@@ -141,19 +144,31 @@ func (reader kubeOverviewReader) namespaces(ctx context.Context, isAdmin bool) (
 				return err
 			}
 		}
-		visible[i] = namespaceSummary{ns.Name, isOverviewSystemNamespace(ns)}
+		visible[i] = ns
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	namespaces := make([]namespaceSummary, 0, len(visible))
+	namespaces := make([]v1.Namespace, 0, len(visible))
 	for _, ns := range visible {
 		if ns.Name != "" {
 			namespaces = append(namespaces, ns)
 		}
 	}
 	return namespaces, nil
+}
+
+func (reader kubeOverviewReader) namespaces(ctx context.Context, isAdmin bool) ([]namespaceSummary, error) {
+	namespaces, err := reader.visibleNamespaces(ctx, isAdmin)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]namespaceSummary, 0, len(namespaces))
+	for _, ns := range namespaces {
+		result = append(result, namespaceSummary{ns.Name, isOverviewSystemNamespace(ns)})
+	}
+	return result, nil
 }
 
 func parallelOverviewQueries(ctx context.Context, count int, query func(context.Context, int) error) error {
@@ -334,7 +349,7 @@ func (handler *Handler) kubernetesOverview(w http.ResponseWriter, r *http.Reques
 		return &httperror.HandlerError{http.StatusServiceUnavailable, "Kubernetes overview is busy", nil}
 	}
 	var dashboardData *dashboardContext
-	if dashboard && r.URL.Query().Get("context") == "1" {
+	if r.URL.Query().Get("context") == "1" {
 		dashboardData, handlerErr = handler.dashboardContext(r, endpoint)
 		if handlerErr != nil {
 			return handlerErr
@@ -392,7 +407,8 @@ func (handler *Handler) kubernetesOverview(w http.ResponseWriter, r *http.Reques
 		return response.JSON(w, struct {
 			Namespaces []namespaceSummary           `json:"namespaces"`
 			Resources  map[string][]json.RawMessage `json:"resources"`
-		}{namespaces, data})
+			Context    *dashboardContext            `json:"context,omitempty"`
+		}{namespaces, data, dashboardData})
 	}
 
 	counts, err := dashboardCounts(namespaces, data, isAdmin)

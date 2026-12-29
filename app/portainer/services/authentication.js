@@ -1,4 +1,4 @@
-import { clearDashboardUser } from 'Kubernetes/views/dashboard/dashboardData';
+import { clearPage } from 'Kubernetes/pageData';
 
 import { clear as clearSessionStorage } from './session-storage';
 
@@ -50,7 +50,7 @@ angular.module('portainer.app').factory('Authentication', [
       }
 
       clearSessionStorage();
-      clearDashboardUser();
+      clearPage();
       StateManager.clean();
       EndpointProvider.clean();
       LocalStorage.cleanAuthData();

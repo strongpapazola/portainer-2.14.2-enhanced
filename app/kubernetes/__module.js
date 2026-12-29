@@ -1,12 +1,13 @@
 import registriesModule from './registries';
 import customTemplateModule from './custom-templates';
 import { reactModule } from './react';
-import { isDashboardTransition, loadDashboard } from './views/dashboard/dashboardData';
+import { loadPage, pageHttpBackend, registerPageLoads } from './pageData';
 
-angular.module('portainer.kubernetes', ['portainer.app', registriesModule, customTemplateModule, reactModule]).config([
+angular.module('portainer.kubernetes', ['portainer.app', registriesModule, customTemplateModule, reactModule]).run(registerPageLoads).config([
+  '$provide',
   '$stateRegistryProvider',
-  function ($stateRegistryProvider) {
-    'use strict';
+  function ($provide, $stateRegistryProvider) {
+    $provide.decorator('$httpBackend', ['$delegate', '$rootScope', pageHttpBackend]);
 
     const kubernetes = {
       name: 'kubernetes',
@@ -14,48 +15,14 @@ angular.module('portainer.kubernetes', ['portainer.app', registriesModule, custo
       parent: 'endpoint',
       abstract: true,
 
-      onEnter: /* @ngInject */ function onEnter(
-        $async,
-        $state,
-        $transition$,
-        endpoint,
-        EndpointProvider,
-        KubernetesHealthService,
-        KubernetesNamespaceService,
-        Notifications,
-        StateManager
-      ) {
+      onEnter: /* @ngInject */ function onEnter($async, $state, endpoint, EndpointProvider, StateManager) {
         return $async(async () => {
           if (![5, 6, 7].includes(endpoint.Type)) {
             $state.go('portainer.home');
             return;
           }
-          try {
-            if (endpoint.Type === 7 && !isDashboardTransition($transition$)) {
-              //edge
-              try {
-                await KubernetesHealthService.ping(endpoint.Id);
-                endpoint.Status = 1;
-              } catch (e) {
-                endpoint.Status = 2;
-              }
-            }
-
-            EndpointProvider.setEndpointID(endpoint.Id);
-            await StateManager.updateEndpointState(endpoint);
-
-            if (endpoint.Type === 7 && endpoint.Status === 2 && !isDashboardTransition($transition$)) {
-              throw new Error('Unable to contact Edge agent, please ensure that the agent is properly running on the remote environment.');
-            }
-
-            const view = $transition$.to().name;
-            if (view !== 'kubernetes.dashboard' && view !== 'kubernetes.applications') {
-              await KubernetesNamespaceService.get();
-            }
-          } catch (e) {
-            Notifications.error('Failed loading environment', e);
-            $state.go('portainer.home', {}, { reload: true });
-          }
+          EndpointProvider.setEndpointID(endpoint.Id);
+          await StateManager.updateEndpointState(endpoint);
         });
       },
     };
@@ -236,7 +203,7 @@ angular.module('portainer.kubernetes', ['portainer.app', registriesModule, custo
       name: 'kubernetes.dashboard',
       url: '/dashboard',
       resolve: {
-        dashboardData: /* @ngInject */ ($transition$, $http, API_ENDPOINT_ENDPOINTS) => loadDashboard($transition$, $http, API_ENDPOINT_ENDPOINTS),
+        dashboardData: /* @ngInject */ ($transition$, $http, API_ENDPOINT_ENDPOINTS) => loadPage($transition$, $http, API_ENDPOINT_ENDPOINTS),
       },
       views: {
         'content@': {

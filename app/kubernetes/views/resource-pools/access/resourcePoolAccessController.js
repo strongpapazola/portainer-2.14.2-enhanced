@@ -6,7 +6,7 @@ import KubernetesConfigMapHelper from 'Kubernetes/helpers/configMapHelper';
 
 class KubernetesResourcePoolAccessController {
   /* @ngInject */
-  constructor($async, $state, Notifications, KubernetesResourcePoolService, KubernetesConfigMapService, GroupService, AccessService) {
+  constructor($async, $state, Notifications, KubernetesResourcePoolService, KubernetesConfigMapService, GroupService, AccessService, EndpointService) {
     this.$async = $async;
     this.$state = $state;
     this.Notifications = Notifications;
@@ -15,6 +15,7 @@ class KubernetesResourcePoolAccessController {
 
     this.GroupService = GroupService;
     this.AccessService = AccessService;
+    this.EndpointService = EndpointService;
 
     this.onInit = this.onInit.bind(this);
     this.authorizeAccessAsync = this.authorizeAccessAsync.bind(this);
@@ -34,7 +35,6 @@ class KubernetesResourcePoolAccessController {
    * Init
    */
   async onInit() {
-    const endpoint = this.endpoint;
     this.state = {
       actionInProgress: false,
       viewReady: false,
@@ -46,7 +46,8 @@ class KubernetesResourcePoolAccessController {
 
     try {
       const name = this.$transition$.params().id;
-      let [pool, configMap] = await Promise.all([
+      let [endpoint, pool, configMap] = await Promise.all([
+        this.EndpointService.endpoint(this.endpoint.Id),
         this.KubernetesResourcePoolService.get(name),
         this.KubernetesConfigMapService.getAccess(KubernetesPortainerConfigMapNamespace, KubernetesPortainerConfigMapConfigName),
       ]);
