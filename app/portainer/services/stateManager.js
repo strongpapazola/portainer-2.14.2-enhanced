@@ -72,6 +72,7 @@ function StateManagerFactory(
   manager.clean = function () {
     state.endpoint = {};
     state.application = {};
+    delete state.dashboardUserMenu;
   };
 
   manager.cleanEndpoint = function () {
@@ -140,7 +141,7 @@ function StateManagerFactory(
   }
 
   manager.initialize = initialize;
-  async function initialize() {
+  async function initialize(dashboardContext) {
     return $async(async () => {
       const endpointState = LocalStorage.getEndpointState();
       if (endpointState) {
@@ -148,7 +149,11 @@ function StateManagerFactory(
       }
 
       const applicationState = LocalStorage.getApplicationState();
-      if (isAppStateValid(applicationState)) {
+      if (dashboardContext) {
+        assignStateFromStatusAndSettings(dashboardContext.status, dashboardContext.settings);
+        LocalStorage.storeApplicationState(state.application);
+        state.dashboardUserMenu = { showUsers: dashboardContext.showUsers, isTeamLeader: dashboardContext.isTeamLeader };
+      } else if (isAppStateValid(applicationState)) {
         state.application = applicationState;
       } else {
         await loadApplicationState();

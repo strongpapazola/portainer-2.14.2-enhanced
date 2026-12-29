@@ -9,6 +9,8 @@ import {
   useMemo,
 } from 'react';
 
+import { getDashboardUser } from '@/kubernetes/views/dashboard/dashboardData';
+
 import { getUser } from '../users/user.service';
 import { User, UserId } from '../users/types';
 
@@ -91,16 +93,21 @@ interface UserProviderProps {
 export function UserProvider({ children }: UserProviderProps) {
   const [jwt] = useLocalStorage('JWT', '');
   const [user, setUser] = useState<User | undefined>();
+  const { state, params } = useCurrentStateAndParams();
+  const dashboard = state.name === 'kubernetes.dashboard';
+  const currentUser = dashboard
+    ? getDashboardUser(params.endpointId, jwt)
+    : user;
 
   useEffect(() => {
-    if (jwt !== '') {
+    if (jwt !== '' && !dashboard) {
       const tokenPayload = jwtDecode(jwt) as { id: number };
 
       loadUser(tokenPayload.id);
     }
-  }, [jwt]);
+  }, [jwt, dashboard]);
 
-  const providerState = useMemo(() => ({ user }), [user]);
+  const providerState = useMemo(() => ({ user: currentUser }), [currentUser]);
 
   if (jwt === '') {
     return null;

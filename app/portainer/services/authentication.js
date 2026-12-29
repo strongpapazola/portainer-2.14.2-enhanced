@@ -1,3 +1,5 @@
+import { clearDashboardUser } from 'Kubernetes/views/dashboard/dashboardData';
+
 import { clear as clearSessionStorage } from './session-storage';
 
 const DEFAULT_USER = 'admin';
@@ -28,13 +30,13 @@ angular.module('portainer.app').factory('Authentication', [
     service.getUserDetails = getUserDetails;
     service.isAdmin = isAdmin;
 
-    async function initAsync() {
+    async function initAsync(dashboardContext) {
       try {
         const jwt = LocalStorage.getJWT();
         if (!jwt || jwtHelper.isTokenExpired(jwt)) {
           return tryAutoLoginExtension();
         }
-        await setUser(jwt);
+        await setUser(jwt, dashboardContext);
         return true;
       } catch (error) {
         console.log('Unable to initialize authentication service', error);
@@ -48,6 +50,7 @@ angular.module('portainer.app').factory('Authentication', [
       }
 
       clearSessionStorage();
+      clearDashboardUser();
       StateManager.clean();
       EndpointProvider.clean();
       LocalStorage.cleanAuthData();
@@ -59,8 +62,8 @@ angular.module('portainer.app').factory('Authentication', [
       return $async(logoutAsync, performApiLogout);
     }
 
-    function init() {
-      return $async(initAsync);
+    function init(dashboardContext) {
+      return $async(initAsync, dashboardContext);
     }
 
     async function OAuthLoginAsync(code) {
@@ -99,11 +102,8 @@ angular.module('portainer.app').factory('Authentication', [
       return user;
     }
 
-    async function setUserTheme() {
-      const data = await UserService.user(user.ID);
-
-      // Initialize user theme base on UserTheme from database
-      const userTheme = data.UserTheme;
+    async function setUserTheme(dashboardContext) {
+      const userTheme = dashboardContext ? dashboardContext.userTheme : (await UserService.user(user.ID)).UserTheme;
       if (userTheme === 'auto' || !userTheme) {
         ThemeManager.autoTheme();
       } else {
@@ -111,13 +111,13 @@ angular.module('portainer.app').factory('Authentication', [
       }
     }
 
-    async function setUser(jwt) {
+    async function setUser(jwt, dashboardContext) {
       var tokenPayload = jwtHelper.decodeToken(jwt);
       user.username = tokenPayload.username;
       user.ID = tokenPayload.id;
       user.role = tokenPayload.role;
       user.forceChangePassword = tokenPayload.forceChangePassword;
-      await setUserTheme();
+      await setUserTheme(dashboardContext);
     }
 
     function tryAutoLoginExtension() {

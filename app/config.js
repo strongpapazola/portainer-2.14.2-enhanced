@@ -40,5 +40,7 @@ export function configApp($urlRouterProvider, $httpProvider, localStorageService
   cfpLoadingBarProvider.parentSelector = '#loadingbar-placeholder';
   cfpLoadingBarProvider.latencyThreshold = 600;
 
+  $urlRouterProvider.when('/:endpointId/kubernetes/', '/:endpointId/kubernetes/dashboard');
+  $urlRouterProvider.when('/:endpointId/kubernetes', '/:endpointId/kubernetes/dashboard');
   $urlRouterProvider.otherwise('/auth');
 }

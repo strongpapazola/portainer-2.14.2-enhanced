@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	httperror "github.com/portainer/libhttp/error"
@@ -21,8 +23,10 @@ import (
 )
 
 const (
-	kubeJSON     = "application/json"
-	kubeMetadata = "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1,application/json;q=0.9"
+	kubeJSON             = "application/json"
+	kubeMetadata         = "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1,application/json;q=0.9"
+	maxOverviewListBytes = 24 << 20
+	maxOverviewBytes     = 64 << 20
 )
 
 type overviewResource struct {
@@ -41,8 +45,25 @@ var overviewWorkloads = []overviewResource{
 }
 
 type kubeOverviewReader struct {
-	proxy  *httputil.ReverseProxy
-	prefix string
+	proxy     *httputil.ReverseProxy
+	prefix    string
+	remaining *int64
+}
+
+type overviewBudgetReader struct {
+	io.Reader
+	remaining *int64
+}
+
+func (body overviewBudgetReader) Read(buffer []byte) (int, error) {
+	if atomic.LoadInt64(body.remaining) < 0 {
+		return 0, errors.New("Kubernetes overview exceeded its response budget")
+	}
+	n, err := body.Reader.Read(buffer)
+	if atomic.AddInt64(body.remaining, -int64(n)) < 0 {
+		return 0, errors.New("Kubernetes overview exceeded its response budget")
+	}
+	return n, err
 }
 
 type kubeObjectMetadata struct {
@@ -72,6 +93,7 @@ type dashboardSummary struct {
 	Volumes        int                `json:"volumes"`
 	NamespaceList  []namespaceSummary `json:"namespaceList"`
 	Tags           []string           `json:"tags"`
+	Context        *dashboardContext  `json:"context,omitempty"`
 }
 
 func (reader kubeOverviewReader) get(ctx context.Context, path, accept string, out interface{}) (int, error) {
@@ -90,7 +112,15 @@ func (reader kubeOverviewReader) get(ctx context.Context, path, accept string, o
 	if res.StatusCode != http.StatusOK {
 		return res.StatusCode, fmt.Errorf("Kubernetes API GET %s returned HTTP %d", path, res.StatusCode)
 	}
-	return res.StatusCode, json.NewDecoder(res.Body).Decode(out)
+	body := &io.LimitedReader{R: res.Body, N: maxOverviewListBytes + 1}
+	decoder := json.NewDecoder(overviewBudgetReader{Reader: body, remaining: reader.remaining})
+	if err := decoder.Decode(out); err != nil {
+		return res.StatusCode, err
+	}
+	if err := decoder.Decode(new(json.RawMessage)); body.N == 0 || err != io.EOF {
+		return res.StatusCode, errors.New("Invalid or oversized Kubernetes list")
+	}
+	return res.StatusCode, nil
 }
 
 func (reader kubeOverviewReader) namespaces(ctx context.Context, isAdmin bool) ([]namespaceSummary, error) {
@@ -168,8 +198,8 @@ func (reader kubeOverviewReader) resources(ctx context.Context, scopes []string,
 		if _, err := reader.get(ctx, path, accept, &list); err != nil {
 			return err
 		}
-		if !dashboard && resource.metadata {
-			// Keep only object names for linking to secrets on demand.
+		if resource.metadata {
+			// Strip values even if the API server fell back to full objects.
 			for i, raw := range list.Items {
 				var object kubeObject
 				if err := json.Unmarshal(raw, &object); err != nil {
@@ -288,12 +318,30 @@ func (handler *Handler) kubernetesApplications(w http.ResponseWriter, r *http.Re
 }
 
 func (handler *Handler) kubernetesOverview(w http.ResponseWriter, r *http.Request, dashboard bool) *httperror.HandlerError {
+	w.Header().Set("Cache-Control", "no-store")
 	endpoint, handlerErr := handler.authorizedKubernetesEndpoint(r)
 	if handlerErr != nil {
 		return handlerErr
 	}
 	if !endpointutils.IsKubernetesEndpoint(endpoint) {
 		return &httperror.HandlerError{http.StatusBadRequest, "Environment is not a Kubernetes environment", nil}
+	}
+	select {
+	case handler.overviewSlots <- struct{}{}:
+		defer func() { <-handler.overviewSlots }()
+	default:
+		w.Header().Set("Retry-After", "2")
+		return &httperror.HandlerError{http.StatusServiceUnavailable, "Kubernetes overview is busy", nil}
+	}
+	var dashboardData *dashboardContext
+	if dashboard && r.URL.Query().Get("context") == "1" {
+		dashboardData, handlerErr = handler.dashboardContext(r, endpoint)
+		if handlerErr != nil {
+			return handlerErr
+		}
+		if endpoint.Type == portainer.EdgeAgentOnKubernetesEnvironment && endpoint.EdgeID == "" {
+			return response.JSON(w, dashboardSummary{Context: dashboardData})
+		}
 	}
 	upstream, handlerErr := handler.kubernetesProxy(endpoint)
 	if handlerErr != nil {
@@ -303,7 +351,8 @@ func (handler *Handler) kubernetesOverview(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return &httperror.HandlerError{http.StatusInternalServerError, "Unexpected Kubernetes proxy type", nil}
 	}
-	reader := kubeOverviewReader{proxy: proxy}
+	remaining := int64(maxOverviewBytes)
+	reader := kubeOverviewReader{proxy: proxy, remaining: &remaining}
 	if endpoint.Type != portainer.KubernetesLocalEnvironment {
 		reader.prefix = "/kubernetes"
 	}
@@ -339,7 +388,6 @@ func (handler *Handler) kubernetesOverview(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return overviewError(err)
 	}
-	w.Header().Set("Cache-Control", "no-store")
 	if !dashboard {
 		return response.JSON(w, struct {
 			Namespaces []namespaceSummary           `json:"namespaces"`
@@ -351,6 +399,7 @@ func (handler *Handler) kubernetesOverview(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return overviewError(err)
 	}
+	counts.Context = dashboardData
 	if len(endpoint.TagIDs) > 0 {
 		tags, err := handler.DataStore.Tag().Tags()
 		if err != nil {

@@ -1,4 +1,5 @@
 import _ from 'lodash-es';
+import { isDashboardTransition, loadDashboard } from 'Kubernetes/views/dashboard/dashboardData';
 
 import './rbac';
 import componentsModule from './components';
@@ -11,7 +12,7 @@ import homeModule from './home';
 import { accessControlModule } from './access-control';
 import { reactModule } from './react';
 
-async function initAuthentication(authManager, Authentication, $rootScope, $state) {
+async function initAuthentication(authManager, Authentication, $rootScope, $state, dashboardContext) {
   authManager.checkAuthOnRefresh();
   // The unauthenticated event is broadcasted by the jwtInterceptor when
   // hitting a 401. We're using this instead of the usual combination of
@@ -23,7 +24,7 @@ async function initAuthentication(authManager, Authentication, $rootScope, $stat
     }
   });
 
-  return await Authentication.init();
+  return await Authentication.init(dashboardContext);
 }
 
 angular
@@ -47,15 +48,28 @@ angular
       var root = {
         name: 'root',
         abstract: true,
-        onEnter: /* @ngInject */ function onEnter($async, StateManager, Authentication, Notifications, authManager, $rootScope, $state) {
+        onEnter: /* @ngInject */ function onEnter(
+          $async,
+          StateManager,
+          Authentication,
+          Notifications,
+          authManager,
+          $rootScope,
+          $state,
+          $transition$,
+          $http,
+          API_ENDPOINT_ENDPOINTS
+        ) {
           return $async(async () => {
             const appState = StateManager.getState();
             if (!appState.loading) {
               return;
             }
             try {
-              const loggedIn = await initAuthentication(authManager, Authentication, $rootScope, $state);
-              await StateManager.initialize();
+              const dashboardContext =
+                isDashboardTransition($transition$) && Authentication.isAuthenticated() ? (await loadDashboard($transition$, $http, API_ENDPOINT_ENDPOINTS)).context : undefined;
+              const loggedIn = await initAuthentication(authManager, Authentication, $rootScope, $state, dashboardContext);
+              await StateManager.initialize(dashboardContext);
               if (!loggedIn && isTransitionRequiresAuthentication($state.transition)) {
                 $state.go('portainer.logout');
                 return Promise.reject('Unauthenticated');
@@ -80,13 +94,15 @@ angular
         parent: 'root',
         abstract: true,
         resolve: {
-          endpoint: /* @ngInject */ function endpoint($async, $state, $transition$, EndpointProvider, EndpointService, Notifications) {
+          endpoint: /* @ngInject */ function endpoint($async, $state, $transition$, EndpointProvider, EndpointService, Notifications, $http, API_ENDPOINT_ENDPOINTS) {
             return $async(async () => {
               try {
                 const endpointId = +$transition$.params().endpointId;
 
-                const endpoint = await EndpointService.endpoint(endpointId);
-                if ((endpoint.Type === 4 || endpoint.Type === 7) && !endpoint.EdgeID) {
+                const endpoint = isDashboardTransition($transition$)
+                  ? (await loadDashboard($transition$, $http, API_ENDPOINT_ENDPOINTS)).context.endpoint
+                  : await EndpointService.endpoint(endpointId);
+                if ((endpoint.Type === 4 || endpoint.Type === 7) && !endpoint.EdgeAssociated && !endpoint.EdgeID) {
                   $state.go('portainer.endpoints.endpoint', { id: endpoint.Id });
                   return;
                 }
@@ -95,6 +111,15 @@ angular
 
                 return endpoint;
               } catch (e) {
+                if (isDashboardTransition($transition$)) {
+                  if (e.status === 401) {
+                    $state.go('portainer.logout', { error: 'Your session has expired' });
+                    throw e;
+                  }
+                  Notifications.error('Failed loading environment', e);
+                  $state.go('portainer.home');
+                  throw e;
+                }
                 Notifications.error('Failed loading environment', e);
                 $state.go('portainer.home', {}, { reload: true });
                 return;

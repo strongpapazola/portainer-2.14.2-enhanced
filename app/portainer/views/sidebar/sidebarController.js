@@ -31,7 +31,11 @@ function SidebarController($rootScope, $scope, $transitions, StateManager, Notif
     $scope.isAdmin = isAdmin;
     $scope.showUsersSection = isAdmin;
 
-    if (!isAdmin) {
+    const menu = $scope.applicationState.dashboardUserMenu;
+    if (menu) {
+      $scope.isTeamLeader = menu.isTeamLeader;
+      $scope.showUsersSection = menu.showUsers;
+    } else if (!isAdmin) {
       try {
         const memberships = await UserService.userMemberships(userDetails.ID);
         checkPermissions(memberships);

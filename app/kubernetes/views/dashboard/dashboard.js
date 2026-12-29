@@ -4,5 +4,6 @@ angular.module('portainer.kubernetes').component('kubernetesDashboardView', {
   controllerAs: 'ctrl',
   bindings: {
     endpoint: '<',
+    dashboardData: '<',
   },
 });

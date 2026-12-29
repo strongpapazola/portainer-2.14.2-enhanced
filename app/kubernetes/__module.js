@@ -1,6 +1,7 @@
 import registriesModule from './registries';
 import customTemplateModule from './custom-templates';
 import { reactModule } from './react';
+import { isDashboardTransition, loadDashboard } from './views/dashboard/dashboardData';
 
 angular.module('portainer.kubernetes', ['portainer.app', registriesModule, customTemplateModule, reactModule]).config([
   '$stateRegistryProvider',
@@ -13,14 +14,24 @@ angular.module('portainer.kubernetes', ['portainer.app', registriesModule, custo
       parent: 'endpoint',
       abstract: true,
 
-      onEnter: /* @ngInject */ function onEnter($async, $state, $transition$, endpoint, EndpointProvider, KubernetesHealthService, KubernetesNamespaceService, Notifications, StateManager) {
+      onEnter: /* @ngInject */ function onEnter(
+        $async,
+        $state,
+        $transition$,
+        endpoint,
+        EndpointProvider,
+        KubernetesHealthService,
+        KubernetesNamespaceService,
+        Notifications,
+        StateManager
+      ) {
         return $async(async () => {
           if (![5, 6, 7].includes(endpoint.Type)) {
             $state.go('portainer.home');
             return;
           }
           try {
-            if (endpoint.Type === 7) {
+            if (endpoint.Type === 7 && !isDashboardTransition($transition$)) {
               //edge
               try {
                 await KubernetesHealthService.ping(endpoint.Id);
@@ -33,7 +44,7 @@ angular.module('portainer.kubernetes', ['portainer.app', registriesModule, custo
             EndpointProvider.setEndpointID(endpoint.Id);
             await StateManager.updateEndpointState(endpoint);
 
-            if (endpoint.Type === 7 && endpoint.Status === 2) {
+            if (endpoint.Type === 7 && endpoint.Status === 2 && !isDashboardTransition($transition$)) {
               throw new Error('Unable to contact Edge agent, please ensure that the agent is properly running on the remote environment.');
             }
 
@@ -224,6 +235,9 @@ angular.module('portainer.kubernetes', ['portainer.app', registriesModule, custo
     const dashboard = {
       name: 'kubernetes.dashboard',
       url: '/dashboard',
+      resolve: {
+        dashboardData: /* @ngInject */ ($transition$, $http, API_ENDPOINT_ENDPOINTS) => loadDashboard($transition$, $http, API_ENDPOINT_ENDPOINTS),
+      },
       views: {
         'content@': {
           component: 'kubernetesDashboardView',
