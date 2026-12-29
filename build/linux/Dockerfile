@@ -1,6 +1,7 @@
 FROM portainer/base
 
-ENV PATH="/app:$PATH"
+ENV PATH="/app:$PATH" \
+    HOME="/root"
 WORKDIR /app
 
 COPY dist /app/

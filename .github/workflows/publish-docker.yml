@@ -1,0 +1,89 @@
+name: Publish Docker image
+
+on:
+  push:
+    branches: [main, agent]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/agent'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE: strongpapazola/portainer
+      COMPONENT: ${{ github.ref_name == 'main' && 'hub' || 'agent' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          # The Agent's legacy x/net dependency requires Go before 1.23.
+          go-version: ${{ github.ref_name == 'main' && '1.26.x' || '1.22.12' }}
+          cache-dependency-path: ${{ github.ref_name == 'main' && 'api/go.sum' || '**/go.sum' }}
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: github.ref_name == 'main'
+        with:
+          node-version: '22'
+
+      - name: Build Hub binary
+        if: github.ref_name == 'main'
+        working-directory: api
+        env:
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          mkdir -p ../dist
+          go build -mod=readonly -trimpath -ldflags='-s -w' -o ../dist/portainer ./cmd/portainer
+
+      - name: Build Hub frontend and bundle runtime tools
+        if: github.ref_name == 'main'
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          npm exec --yes --package=yarn@1.22.22 -- yarn install --frozen-lockfile --non-interactive --network-timeout 120000
+          npm exec --yes --package=yarn@1.22.22 -- yarn grunt env:prod webpack:prod download_binaries:linux:amd64
+
+      - name: Build Agent and bundle runtime tools
+        if: github.ref_name == 'agent'
+        run: make PLATFORM=linux ARCH=amd64
+
+      - name: Build image
+        run: |
+          docker build --platform linux/amd64 --file build/linux/Dockerfile \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "${IMAGE}:${COMPONENT}-${GITHUB_SHA}" .
+
+      - name: Push to Docker Hub
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [[ -z "$DOCKERHUB_USERNAME" || -z "$DOCKERHUB_TOKEN" ]]; then
+            echo '::notice::Add the DOCKERHUB_USERNAME and DOCKERHUB_TOKEN repository secrets, then run this workflow again to publish.'
+            exit 0
+          fi
+
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          docker push "${IMAGE}:${COMPONENT}-${GITHUB_SHA}"
+
+          branch_ref=$(git ls-remote --exit-code origin "$GITHUB_REF")
+          if [[ "${branch_ref%%$'\t'*}" != "$GITHUB_SHA" ]]; then
+            echo '::notice::The branch advanced during this build. The rolling tag was left on the current release.'
+            exit 0
+          fi
+
+          docker tag "${IMAGE}:${COMPONENT}-${GITHUB_SHA}" "${IMAGE}:${COMPONENT}-commit"
+          docker push "${IMAGE}:${COMPONENT}-commit"
