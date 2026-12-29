@@ -16,6 +16,7 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/agent'
     runs-on: ubuntu-24.04
+    environment: production
     timeout-minutes: 30
     env:
       IMAGE: strongpapazola/portainer
