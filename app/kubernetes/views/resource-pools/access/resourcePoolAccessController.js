@@ -1,130 +1,96 @@
 import angular from 'angular';
-import _ from 'lodash-es';
-import { KubernetesPortainerConfigMapConfigName, KubernetesPortainerConfigMapNamespace, KubernetesPortainerConfigMapAccessKey } from 'Kubernetes/models/config-map/models';
-import { UserAccessViewModel, TeamAccessViewModel } from 'Portainer/models/access';
-import KubernetesConfigMapHelper from 'Kubernetes/helpers/configMapHelper';
+import { RoleTypes } from '@/portainer/rbac/models/role';
 
 class KubernetesResourcePoolAccessController {
   /* @ngInject */
-  constructor($async, $state, Notifications, KubernetesResourcePoolService, KubernetesConfigMapService, GroupService, AccessService, EndpointService) {
-    this.$async = $async;
-    this.$state = $state;
-    this.Notifications = Notifications;
-    this.KubernetesResourcePoolService = KubernetesResourcePoolService;
-    this.KubernetesConfigMapService = KubernetesConfigMapService;
-
-    this.GroupService = GroupService;
-    this.AccessService = AccessService;
-    this.EndpointService = EndpointService;
-
-    this.onInit = this.onInit.bind(this);
-    this.authorizeAccessAsync = this.authorizeAccessAsync.bind(this);
-    this.unauthorizeAccessAsync = this.unauthorizeAccessAsync.bind(this);
-
+  constructor($async, $http, $state, Notifications, KubernetesResourcePoolService, RoleService, GroupService, AccessService, EndpointService) {
+    Object.assign(this, { $async, $http, $state, Notifications, KubernetesResourcePoolService, RoleService, GroupService, AccessService, EndpointService });
     this.unauthorizeAccess = this.unauthorizeAccess.bind(this);
-  }
-
-  initAccessConfigMap(configMap) {
-    configMap.Name = KubernetesPortainerConfigMapConfigName;
-    configMap.Namespace = KubernetesPortainerConfigMapNamespace;
-    configMap.Data[KubernetesPortainerConfigMapAccessKey] = {};
-    return configMap;
-  }
-
-  /**
-   * Init
-   */
-  async onInit() {
-    this.state = {
-      actionInProgress: false,
-      viewReady: false,
-    };
-
-    this.formValues = {
-      multiselectOutput: [],
-    };
-
-    try {
-      const name = this.$transition$.params().id;
-      let [endpoint, pool, configMap] = await Promise.all([
-        this.EndpointService.endpoint(this.endpoint.Id),
-        this.KubernetesResourcePoolService.get(name),
-        this.KubernetesConfigMapService.getAccess(KubernetesPortainerConfigMapNamespace, KubernetesPortainerConfigMapConfigName),
-      ]);
-      const group = await this.GroupService.group(endpoint.GroupId);
-      const roles = [];
-      const endpointAccesses = await this.AccessService.accesses(endpoint, group, roles);
-      this.pool = pool;
-      if (configMap.Id === 0) {
-        configMap = this.initAccessConfigMap(configMap);
-      }
-      configMap = KubernetesConfigMapHelper.parseJSONData(configMap);
-
-      this.authorizedUsersAndTeams = [];
-      this.accessConfigMap = configMap;
-      const poolAccesses = configMap.Data[KubernetesPortainerConfigMapAccessKey][name];
-      if (poolAccesses) {
-        this.authorizedUsersAndTeams = _.filter(endpointAccesses.authorizedUsersAndTeams, (item) => {
-          if (item instanceof UserAccessViewModel && poolAccesses.UserAccessPolicies) {
-            return poolAccesses.UserAccessPolicies[item.Id] !== undefined;
-          } else if (item instanceof TeamAccessViewModel && poolAccesses.TeamAccessPolicies) {
-            return poolAccesses.TeamAccessPolicies[item.Id] !== undefined;
-          }
-          return false;
-        });
-      }
-      this.availableUsersAndTeams = _.without(endpointAccesses.authorizedUsersAndTeams, ...this.authorizedUsersAndTeams);
-    } catch (err) {
-      this.Notifications.error('Failure', err, 'Unable to retrieve namespace information');
-    } finally {
-      this.state.viewReady = true;
-    }
+    this.updateAction = this.updateAction.bind(this);
   }
 
   $onInit() {
-    return this.$async(this.onInit);
+    this.state = { actionInProgress: false, viewReady: false };
+    this.formValues = { multiselectOutput: [], roleId: RoleTypes.READ_ONLY };
+    return this.$async(async () => {
+      try {
+        const name = this.$transition$.params().id;
+        this.url = 'api/kubernetes/' + this.endpoint.Id + '/namespaces/' + encodeURIComponent(name) + '/access';
+        const [endpoint, pool, { data }, roles] = await Promise.all([
+          this.EndpointService.endpoint(this.endpoint.Id),
+          this.KubernetesResourcePoolService.get(name),
+          this.$http.get(this.url),
+          this.RoleService.roles(),
+        ]);
+        const group = await this.GroupService.group(endpoint.GroupId);
+        const accesses = await this.AccessService.accesses(endpoint, group, roles);
+        this.pool = pool;
+        this.roles = [{ Id: 0, Name: 'Inherit environment role' }, ...roles.filter((r) => r.Id !== RoleTypes.ENDPOINT_ADMIN && r.Id !== RoleTypes.STANDARD)];
+        this.policy = { UserAccessPolicies: data.UserAccessPolicies || {}, TeamAccessPolicies: data.TeamAccessPolicies || {} };
+        this.authorizedUsersAndTeams = [];
+        this.availableUsersAndTeams = [];
+        for (const item of accesses.authorizedUsersAndTeams) {
+          const policy = this.policies(this.policy, item)[item.Id];
+          item.Inherited = false;
+          item.Override = false;
+          if (policy) {
+            const id = policy.RoleId === RoleTypes.STANDARD ? 0 : policy.RoleId || 0;
+            item.Role = this.roles.find((r) => r.Id === id) || { Id: id, Name: 'Invalid role' };
+            this.authorizedUsersAndTeams.push(item);
+          } else {
+            this.availableUsersAndTeams.push(item);
+          }
+        }
+      } catch (err) {
+        this.Notifications.error('Failure', err, 'Unable to retrieve namespace access');
+      } finally {
+        this.state.viewReady = true;
+      }
+    });
   }
 
-  /**
-   * Authorize access
-   */
-  async authorizeAccessAsync() {
-    try {
-      this.state.actionInProgress = true;
-      const newAccesses = _.concat(this.authorizedUsersAndTeams, this.formValues.multiselectOutput);
-      const accessConfigMap = KubernetesConfigMapHelper.modifiyNamespaceAccesses(angular.copy(this.accessConfigMap), this.pool.Namespace.Name, newAccesses);
-      await this.KubernetesConfigMapService.updateAccess(accessConfigMap);
-      this.Notifications.success('Access successfully created');
-      this.$state.reload(this.$state.current);
-    } catch (err) {
-      this.Notifications.error('Failure', err, 'Unable to create accesses');
-    }
+  policies(policy, item) {
+    return item.Type === 'user' ? policy.UserAccessPolicies : policy.TeamAccessPolicies;
   }
 
   authorizeAccess() {
-    return this.$async(this.authorizeAccessAsync);
-  }
-
-  /**
-   *
-   */
-  async unauthorizeAccessAsync(selectedItems) {
-    try {
-      this.state.actionInProgress = true;
-      const newAccesses = _.without(this.authorizedUsersAndTeams, ...selectedItems);
-      const accessConfigMap = KubernetesConfigMapHelper.modifiyNamespaceAccesses(angular.copy(this.accessConfigMap), this.pool.Namespace.Name, newAccesses);
-      await this.KubernetesConfigMapService.updateAccess(accessConfigMap);
-      this.Notifications.success('Access successfully removed');
-      this.$state.reload(this.$state.current);
-    } catch (err) {
-      this.Notifications.error('Failure', err, 'Unable to remove accesses');
-    } finally {
-      this.state.actionInProgress = false;
+    const policy = angular.copy(this.policy);
+    for (const item of this.formValues.multiselectOutput) {
+      this.policies(policy, item)[item.Id] = { RoleId: this.formValues.roleId };
     }
+    return this.save(policy);
   }
 
-  unauthorizeAccess(selectedItems) {
-    return this.$async(this.unauthorizeAccessAsync, selectedItems);
+  updateAction() {
+    const policy = angular.copy(this.policy);
+    for (const item of this.authorizedUsersAndTeams.filter((entry) => entry.Updated)) {
+      this.policies(policy, item)[item.Id] = { RoleId: item.Role.Id };
+    }
+    return this.save(policy);
+  }
+
+  unauthorizeAccess(items) {
+    const policy = angular.copy(this.policy);
+    for (const item of items) {
+      delete this.policies(policy, item)[item.Id];
+    }
+    return this.save(policy);
+  }
+
+  save(policy) {
+    if (this.state.actionInProgress) return;
+    this.state.actionInProgress = true;
+    return this.$async(async () => {
+      try {
+        await this.$http.put(this.url, policy);
+        this.Notifications.success('Namespace access updated');
+        this.$state.reload(this.$state.current);
+      } catch (err) {
+        this.Notifications.error('Failure', err, 'Unable to save namespace access');
+      } finally {
+        this.state.actionInProgress = false;
+      }
+    });
   }
 }
 

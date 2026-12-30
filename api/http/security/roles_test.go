@@ -46,12 +46,12 @@ func TestEnvironmentOperations(t *testing.T) {
 					want = true
 				}
 			}
-			require.Equal(t, want, permits(role, 29, req), "%v %s %s", role, tc.method, tc.path)
+			require.Equal(t, want, permits(authorization.Builtins()[role], 29, req), "%v %s %s", role, tc.method, tc.path)
 		}
 	}
 	req := httptest.NewRequest("GET", "/29/kubernetes/api/v1/pods", nil)
 	req.Header.Set("Upgrade", "websocket")
-	require.False(t, permits(authorization.ReadOnly, 29, req))
+	require.False(t, permits(authorization.Builtins()[authorization.ReadOnly], 29, req))
 }
 
 func TestEnvironmentRevocationAndHelm(t *testing.T) {
@@ -85,4 +85,74 @@ func TestEnvironmentRevocationAndHelm(t *testing.T) {
 	delete(group.UserAccessPolicies, user.ID)
 	require.NoError(t, store.EndpointGroup().UpdateEndpointGroup(group.ID, group))
 	require.Error(t, b.AuthorizedEndpointOperation(request("GET"), ep))
+}
+
+type namespaceClient struct {
+	portainer.KubeClient
+	policies map[string]portainer.K8sNamespaceAccessPolicy
+}
+
+func (c *namespaceClient) GetNamespaceAccessPolicies() (map[string]portainer.K8sNamespaceAccessPolicy, error) {
+	return c.policies, nil
+}
+
+func TestEffectiveNamespacePermissions(t *testing.T) {
+	_, ds, cleanup := datastore.MustNewTestStore(true, false)
+	defer cleanup()
+	c := authorization.Builtins()
+	role, err := c.CustomRole(0, "Scaler", "", []portainer.Authorization{authorization.KubernetesScale, portainer.OperationDockerContainerRestart})
+	require.NoError(t, err)
+	require.NoError(t, ds.Role().Create(&role))
+	require.True(t, permits(role, 29, httptest.NewRequest("POST", "/29/docker/containers/demo/restart", nil)))
+	require.False(t, permits(role, 29, httptest.NewRequest("POST", "/29/docker/containers/demo/stop", nil)))
+	require.False(t, permits(role, 29, httptest.NewRequest("GET", "/29/docker/containers/demo/logs", nil)))
+	ep := &portainer.Endpoint{ID: 29, Type: portainer.AgentOnKubernetesEnvironment, GroupID: 1, UserAccessPolicies: portainer.UserAccessPolicies{7: {RoleID: authorization.Standard}}}
+	b := NewRequestBouncer(ds, nil, nil)
+	client := &namespaceClient{policies: map[string]portainer.K8sNamespaceAccessPolicy{
+		"dev":  {UserAccessPolicies: portainer.UserAccessPolicies{7: {RoleID: role.ID}}},
+		"prod": {UserAccessPolicies: portainer.UserAccessPolicies{7: {RoleID: authorization.ReadOnly}}},
+		"qa":   {UserAccessPolicies: portainer.UserAccessPolicies{7: {RoleID: authorization.Helpdesk}}},
+		"old":  {UserAccessPolicies: portainer.UserAccessPolicies{7: {}}},
+	}}
+	b.KubeClient = func(*portainer.Endpoint) (portainer.KubeClient, error) { return client, nil }
+	check := func(method, path string, allowed bool) *http.Request {
+		t.Helper()
+		r := httptest.NewRequest(method, path, nil)
+		r = r.WithContext(StoreTokenData(r, &portainer.TokenData{ID: 7, Role: portainer.StandardUserRole}))
+		err := b.AuthorizedEndpointOperation(r, ep)
+		require.Equal(t, allowed, err == nil, "%s %s: %v", method, path, err)
+		return r
+	}
+	const base = "/29/kubernetes/api/v1/namespaces/"
+	const scale = "/29/kubernetes/apis/apps/v1/namespaces/dev/deployments/web/scale"
+	check("PATCH", scale, true)
+	check("DELETE", base+"dev/pods/test", false)
+	check("GET", base+"prod/pods", true)
+	check("GET", base+"prod/secrets", false)
+	check("GET", base+"prod/pods/test/log", false)
+	check("GET", base+"qa/pods/test/log", true)
+	check("GET", base+"private/pods", false)
+	check("GET", "/29/kubernetes/api/v1/pods", false)
+	check("GET", "/29/kubernetes/api/v1/namespaces?watch=true", false)
+	check("GET", "/29/agent/kubernetes/api/v1/namespaces/private/pods", false)
+	check("GET", "/websocket/pod?namespace=prod", false)
+	check("GET", "/websocket/pod?namespace=old", true)
+	check("GET", "/websocket/kubernetes-shell", false)
+	check("POST", base+"default/pods", true)
+	ep.Kubernetes.Configuration.RestrictDefaultNamespace = true
+	check("POST", base+"default/pods", false)
+	ctx := check("GET", "/29/kubernetes/portainer/page", true).Context()
+	require.False(t, NamespaceVisible(ctx, "private"))
+	require.False(t, AllowsPageRead(ctx, "/api/v1/namespaces/dev/pods/web/log", false))
+	require.True(t, AllowsPageRead(ctx, "/api/v1/namespaces/qa/pods/web/log", false))
+	require.False(t, AllowsPageRead(ctx, "/api/v1/namespaces/private/configmaps", true))
+	ep.UserAccessPolicies[7] = portainer.AccessPolicy{RoleID: authorization.ReadOnly}
+	check("PATCH", scale, false)
+	check("GET", base+"qa/pods/test/log", false)
+	ep.UserAccessPolicies[7] = portainer.AccessPolicy{RoleID: authorization.Standard}
+	ep.UserAccessPolicies[7] = portainer.AccessPolicy{RoleID: authorization.EnvironmentAdmin}
+	check("PUT", "/kubernetes/29/namespaces/prod/access", false)
+	check("PUT", "/kubernetes/29/namespaces/private/access", false)
+	delete(client.policies, "dev")
+	check("GET", base+"dev/pods", false)
 }

@@ -15,11 +15,13 @@ import (
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/middlewares"
 	"github.com/portainer/portainer/api/internal/authorization"
+	"github.com/portainer/portainer/api/internal/endpointutils"
 )
 
 type (
 	// RequestBouncer represents an entity that manages API request accesses
 	RequestBouncer struct {
+		KubeClient    func(*portainer.Endpoint) (portainer.KubeClient, error)
 		dataStore     dataservices.DataStore
 		jwtService    dataservices.JWTService
 		apiKeyService apikey.APIKeyService
@@ -28,6 +30,7 @@ type (
 	// RestrictedRequestContext is a data structure containing information
 	// used in AuthenticatedAccess
 	RestrictedRequestContext struct {
+		Catalog         authorization.Catalog
 		IsAdmin         bool
 		IsTeamLeader    bool
 		UserID          portainer.UserID
@@ -120,21 +123,42 @@ func (bouncer *RequestBouncer) AuthorizedEndpointOperation(r *http.Request, endp
 		return nil
 	}
 
-	memberships, err := bouncer.dataStore.TeamMembership().TeamMembershipsByUserID(tokenData.ID)
-	if err != nil {
-		return err
+	access, err := RetrieveRestrictedRequestContext(r)
+	if err != nil || access.UserID != tokenData.ID || access.Catalog == nil {
+		access, err = bouncer.newRestrictedContextRequest(tokenData.ID, tokenData.Role)
+		if err != nil {
+			return err
+		}
 	}
-
+	memberships, catalog := access.UserMemberships, access.Catalog
 	group, err := bouncer.dataStore.EndpointGroup().EndpointGroup(endpoint.GroupID)
 	if err != nil {
 		return err
 	}
 
-	role := authorization.EffectiveRole(endpoint, group, tokenData.ID, memberships)
+	role := catalog.Resolve(endpoint, group, tokenData.ID, memberships)
 	if !permits(role, endpoint.ID, r) {
 		return httperrors.ErrEndpointAccessDenied
 	}
-	*r = *r.WithContext(context.WithValue(r.Context(), contextEnvironmentGrant, environmentGrant{endpoint.ID, role}))
+	grant := environmentGrant{endpoint: endpoint.ID, role: role}
+	if endpointutils.IsKubernetesEndpoint(endpoint) && needsNamespaceCheck(r.URL.Path) {
+		if bouncer.KubeClient == nil {
+			return httperrors.ErrEndpointAccessDenied
+		}
+		client, err := bouncer.KubeClient(endpoint)
+		if err != nil {
+			return err
+		}
+		policies, err := client.GetNamespaceAccessPolicies()
+		if err != nil {
+			return err
+		}
+		grant.namespaces = catalog.NamespaceRoles(role, policies, endpoint.Kubernetes.Configuration.RestrictDefaultNamespace, tokenData.ID, memberships)
+		if !grant.allowsKubernetes(r, bouncer.dataStore) {
+			return httperrors.ErrEndpointAccessDenied
+		}
+	}
+	*r = *r.WithContext(context.WithValue(r.Context(), contextEnvironmentGrant, grant))
 
 	return nil
 }
@@ -411,6 +435,10 @@ func (bouncer *RequestBouncer) newRestrictedContextRequest(userID portainer.User
 		return nil, err
 	}
 
+	catalog, err := authorization.LoadCatalog(bouncer.dataStore)
+	if err != nil {
+		return nil, err
+	}
 	isTeamLeader := false
 	for _, membership := range memberships {
 		if membership.Role == portainer.TeamLeader {
@@ -419,6 +447,7 @@ func (bouncer *RequestBouncer) newRestrictedContextRequest(userID portainer.User
 	}
 
 	return &RestrictedRequestContext{
+		Catalog:         catalog,
 		IsAdmin:         false,
 		UserID:          userID,
 		IsTeamLeader:    isTeamLeader,

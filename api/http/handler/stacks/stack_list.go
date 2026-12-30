@@ -1,6 +1,7 @@
 package stacks
 
 import (
+	"fmt"
 	"net/http"
 
 	httperrors "github.com/portainer/portainer/api/http/errors"
@@ -91,11 +92,25 @@ func (handler *Handler) stackList(w http.ResponseWriter, r *http.Request) *httpe
 		roles := make(map[portainer.EndpointID]portainer.RoleID)
 		for i := range endpoints {
 			ep := &endpoints[i]
-			roles[ep.ID] = authorization.EffectiveRole(ep, groupByID[ep.GroupID], user.ID, securityContext.UserMemberships)
+			roles[ep.ID] = securityContext.Catalog.Resolve(ep, groupByID[ep.GroupID], user.ID, securityContext.UserMemberships).ID
 		}
 		visible := make([]portainer.Stack, 0, len(stacks))
 		for _, stack := range stacks {
 			role := roles[stack.EndpointID]
+			if stack.Type == portainer.KubernetesStack {
+				ep, err := handler.DataStore.Endpoint().Endpoint(stack.EndpointID)
+				if err != nil || role == 0 {
+					continue
+				}
+				check := r.Clone(r.Context())
+				check.URL.Path = fmt.Sprintf("/stacks/%d", stack.ID)
+				if handler.requestBouncer.AuthorizedEndpointOperation(check, ep) != nil {
+					continue
+				}
+				if security.RestrictedNamespace(check.Context(), stack.Namespace) {
+					redactRestrictedStack(&stack)
+				}
+			}
 			if role == authorization.EnvironmentAdmin || (role != 0 && stack.ResourceControl != nil && authorization.UserCanAccessResource(user.ID, userTeamIDs, stack.ResourceControl)) {
 				if authorization.Restricted(role) {
 					redactRestrictedStack(&stack)

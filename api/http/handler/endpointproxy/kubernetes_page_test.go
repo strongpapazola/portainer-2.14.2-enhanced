@@ -131,6 +131,11 @@ func TestKubernetesPagePlans(t *testing.T) {
 			if err != nil || len(p.Responses) == 0 || strings.Contains(string(b), "hidden") || strings.Contains(string(b), "private") {
 				t.Fatalf("invalid page response: %v", err)
 			}
+			if view == "kubernetes.resourcePools.resourcePool.access" {
+				require.Contains(t, p.Responses, "roles")
+				require.Contains(t, p.Responses, "kubernetes/29/namespaces/team/access")
+				require.NotContains(t, p.Responses, "endpoints/29/kubernetes/api/v1/namespaces/portainer/configmaps/portainer-config")
+			}
 			want := map[string]string{
 				"kubernetes.applications.application":       "stacks/42/file",
 				"kubernetes.applications.application.stats": "endpoints/29/kubernetes/api/v1/nodes/worker",

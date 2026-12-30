@@ -9,7 +9,48 @@
 
 <div class="row">
   <div class="col-sm-12">
-    <roles-datatable title-text="Roles" title-icon="fa-file-code" dataset="$ctrl.roles" table-key="roles"></roles-datatable>
+    <div class="space-bottom" ng-if="!$ctrl.draft">
+      <button type="button" class="btn btn-primary btn-sm" ng-click="$ctrl.edit()"><i class="fa fa-plus space-right" aria-hidden="true"></i>Create custom role</button>
+    </div>
+    <rd-widget ng-if="$ctrl.draft">
+      <rd-widget-header icon="fa-user-lock" title-text="{{ $ctrl.draft.id ? 'Edit custom role' : 'Create custom role' }}"></rd-widget-header>
+      <rd-widget-body>
+        <form name="roleForm" ng-submit="$ctrl.submit()" novalidate>
+          <fieldset ng-disabled="$ctrl.busy">
+            <div class="row">
+              <div class="col-sm-4 form-group"
+                ><label for="role-name">Name</label>
+                <input id="role-name" class="form-control" ng-model="$ctrl.draft.name" required maxlength="80" placeholder="On-call operator" />
+              </div>
+              <div class="col-sm-8 form-group"
+                ><label for="role-description">Description</label>
+                <input id="role-description" class="form-control" ng-model="$ctrl.draft.description" maxlength="512" placeholder="What should this role be used for?" />
+              </div>
+            </div>
+            <p>Every custom role can read assigned resources. Select extra permissions below. Shell access, raw secrets and administrative changes stay blocked.</p>
+            <div class="row">
+              <div class="col-sm-6 form-group" ng-repeat="group in $ctrl.groups">
+                <strong>{{ group.name }}</strong>
+                <div class="checkbox" ng-repeat="action in group.actions">
+                  <label><input type="checkbox" ng-model="$ctrl.draft.actions[action[0]]" /> {{ action[1] }}</label>
+                </div>
+              </div>
+            </div>
+            <div ng-if="!$ctrl.confirmDelete">
+              <button class="btn btn-primary btn-sm" type="submit" ng-disabled="roleForm.$invalid">Save role</button>
+              <button type="button" class="btn btn-default btn-sm" ng-click="$ctrl.draft = null">Cancel</button>
+              <button type="button" class="btn btn-danger btn-sm pull-right" ng-if="$ctrl.draft.id" ng-click="$ctrl.confirmDelete = true">Delete role</button>
+            </div>
+            <div ng-if="$ctrl.confirmDelete" role="alert">
+              <p>Delete this role? Remove its environment and group assignments first. Any remaining namespace assignment will deny access.</p>
+              <button type="button" class="btn btn-danger btn-sm" ng-click="$ctrl.submit(true)">Confirm deletion</button>
+              <button type="button" class="btn btn-default btn-sm" ng-click="$ctrl.confirmDelete = false">Cancel</button>
+            </div>
+          </fieldset>
+        </form>
+      </rd-widget-body>
+    </rd-widget>
+    <roles-datatable title-text="Roles" title-icon="fa-file-code" dataset="$ctrl.roles" edit="$ctrl.edit" table-key="roles"></roles-datatable>
   </div>
 </div>
 

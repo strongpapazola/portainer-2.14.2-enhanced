@@ -181,6 +181,7 @@ type (
 		Roles() ([]portainer.Role, error)
 		Create(role *portainer.Role) error
 		UpdateRole(ID portainer.RoleID, role *portainer.Role) error
+		DeleteRole(id portainer.RoleID) error
 		BucketName() string
 	}
 

@@ -2,6 +2,7 @@ package stacks
 
 import (
 	"fmt"
+	"github.com/portainer/portainer/api/http/security"
 	"net/http"
 	"os"
 	"strconv"
@@ -103,6 +104,9 @@ func (handler *Handler) createKubernetesStackFromFileContent(w http.ResponseWrit
 	if err != nil {
 		return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to load user information from the database", Err: err}
 	}
+	if security.RestrictedNamespace(r.Context(), payload.Namespace) {
+		return httperror.NewError(http.StatusForbidden, "Namespace access denied", nil)
+	}
 	isUnique, err := handler.checkUniqueStackNameInKubernetes(endpoint, payload.StackName, 0, payload.Namespace)
 	if err != nil {
 		return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to check for name collision", Err: err}
@@ -173,6 +177,9 @@ func (handler *Handler) createKubernetesStackFromGitRepository(w http.ResponseWr
 	user, err := handler.DataStore.User().User(userID)
 	if err != nil {
 		return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to load user information from the database", Err: err}
+	}
+	if security.RestrictedNamespace(r.Context(), payload.Namespace) {
+		return httperror.NewError(http.StatusForbidden, "Namespace access denied", nil)
 	}
 	isUnique, err := handler.checkUniqueStackNameInKubernetes(endpoint, payload.StackName, 0, payload.Namespace)
 	if err != nil {
@@ -287,6 +294,9 @@ func (handler *Handler) createKubernetesStackFromManifestURL(w http.ResponseWrit
 	user, err := handler.DataStore.User().User(userID)
 	if err != nil {
 		return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to load user information from the database", Err: err}
+	}
+	if security.RestrictedNamespace(r.Context(), payload.Namespace) {
+		return httperror.NewError(http.StatusForbidden, "Namespace access denied", nil)
 	}
 	isUnique, err := handler.checkUniqueStackNameInKubernetes(endpoint, payload.StackName, 0, payload.Namespace)
 	if err != nil {

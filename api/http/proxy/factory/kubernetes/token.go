@@ -1,7 +1,10 @@
 package kubernetes
 
 import (
+	"errors"
+	"github.com/portainer/portainer/api/internal/authorization"
 	"io/ioutil"
+	"reflect"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
@@ -44,40 +47,61 @@ func (manager *tokenManager) GetAdminServiceAccountToken() string {
 }
 
 func (manager *tokenManager) GetUserServiceAccountToken(userID int, endpointID portainer.EndpointID) (string, error) {
-	manager.tokenCache.mutex.Lock()
-	defer manager.tokenCache.mutex.Unlock()
-
-	token, ok := manager.tokenCache.getToken(userID)
-	if !ok {
-		memberships, err := manager.dataStore.TeamMembership().TeamMembershipsByUserID(portainer.UserID(userID))
-		if err != nil {
-			return "", err
-		}
-
-		teamIds := make([]int, 0)
-		for _, membership := range memberships {
-			teamIds = append(teamIds, int(membership.TeamID))
-		}
-
-		endpoint, err := manager.dataStore.Endpoint().Endpoint(endpointID)
-		if err != nil {
-			return "", err
-		}
-
-		restrictDefaultNamespace := endpoint.Kubernetes.Configuration.RestrictDefaultNamespace
-		err = manager.kubecli.SetupUserServiceAccount(userID, teamIds, restrictDefaultNamespace)
-		if err != nil {
-			return "", err
-		}
-
-		serviceAccountToken, err := manager.kubecli.GetServiceAccountBearerToken(userID)
-		if err != nil {
-			return "", err
-		}
-
-		manager.tokenCache.addToken(userID, serviceAccountToken)
-		token = serviceAccountToken
+	endpoint, err := manager.dataStore.Endpoint().Endpoint(endpointID)
+	if err != nil {
+		return "", err
 	}
+	group, err := manager.dataStore.EndpointGroup().EndpointGroup(endpoint.GroupID)
+	if err != nil {
+		return "", err
+	}
+	uid := portainer.UserID(userID)
+	teams, err := manager.dataStore.TeamMembership().TeamMembershipsByUserID(uid)
+	if err != nil {
+		return "", err
+	}
+	c, err := authorization.LoadCatalog(manager.dataStore)
+	if err != nil {
+		return "", err
+	}
+	env := c.Resolve(endpoint, group, uid, teams)
+	if env.ID == 0 {
+		return "", errors.New("no environment access")
+	}
+	policies, err := manager.kubecli.GetNamespaceAccessPolicies()
+	if err != nil {
+		return "", err
+	}
+	roles := c.NamespaceRoles(env, policies, endpoint.Kubernetes.Configuration.RestrictDefaultNamespace, uid, teams)
+	return manager.tokenForRoles(userID, roles)
+}
 
+func (manager *tokenManager) tokenForRoles(userID int, roles map[string]portainer.Role) (string, error) {
+	if roles == nil {
+		return "", errors.New("no namespace policy")
+	}
+	permissions := make(map[string]portainer.K8sNamespacePermission)
+	for ns, role := range roles {
+		if role.ID == 0 {
+			continue
+		}
+		permissions[ns] = portainer.K8sNamespacePermission{Edit: !authorization.Restricted(role.ID), Logs: role.Authorizations[authorization.KubernetesLogs], Scale: role.Authorizations[authorization.KubernetesScale]}
+	}
+	cache := manager.tokenCache
+	cache.mutex.Lock()
+	defer cache.mutex.Unlock()
+	if token, ok := cache.getToken(userID); ok && reflect.DeepEqual(cache.permissions[userID], permissions) {
+		return token, nil
+	}
+	cache.removeToken(userID)
+	if err := manager.kubecli.SetupUserServiceAccount(userID, permissions); err != nil {
+		return "", err
+	}
+	token, err := manager.kubecli.GetServiceAccountBearerToken(userID)
+	if err != nil {
+		return "", err
+	}
+	cache.permissions[userID] = permissions
+	cache.addToken(userID, token)
 	return token, nil
 }

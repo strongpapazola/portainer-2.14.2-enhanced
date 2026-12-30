@@ -135,6 +135,9 @@ func (reader kubeOverviewReader) visibleNamespaces(ctx context.Context, isAdmin 
 	err := parallelOverviewQueries(ctx, len(list.Items), func(ctx context.Context, i int) error {
 		ns := list.Items[i]
 		if !isAdmin {
+			if !security.NamespaceVisible(ctx, ns.Name) {
+				return nil
+			}
 			// A user can list namespaces without having access to their resources.
 			status, err := reader.get(ctx, "/api/v1/namespaces/"+url.PathEscape(ns.Name)+"/status", kubeJSON, &ns)
 			if status == http.StatusForbidden || status == http.StatusNotFound {
@@ -199,6 +202,9 @@ func (reader kubeOverviewReader) resources(ctx context.Context, scopes []string,
 		resource := resources[i%len(resources)]
 		scope := scopes[i/len(resources)]
 		path := resource.api
+		if scope != "" && resource.name == "secrets" && security.RestrictedNamespace(ctx, scope) {
+			return nil
+		}
 		if scope != "" {
 			path += "/namespaces/" + url.PathEscape(scope)
 		}

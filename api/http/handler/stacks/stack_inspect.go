@@ -87,7 +87,7 @@ func (handler *Handler) stackInspect(w http.ResponseWriter, r *http.Request) *ht
 		stack.GitConfig.Authentication.Password = ""
 	}
 
-	if !securityContext.IsAdmin && authorization.Restricted(security.EnvironmentRole(r.Context(), stack.EndpointID)) {
+	if !securityContext.IsAdmin && (authorization.Restricted(security.EnvironmentRole(r.Context(), stack.EndpointID)) || security.RestrictedNamespace(r.Context(), stack.Namespace)) {
 		redactRestrictedStack(stack)
 	}
 	return response.JSON(w, stack)

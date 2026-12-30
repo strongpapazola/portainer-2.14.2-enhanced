@@ -72,22 +72,19 @@ func (handler *Handler) filterRegistriesByAccess(r *http.Request, registries []p
 		return security.FilterRegistries(registries, user, memberships, endpoint.ID), nil
 	}
 
-	return handler.filterKubernetesEndpointRegistries(r, registries, endpoint, user, memberships)
-}
-
-func (handler *Handler) filterKubernetesEndpointRegistries(r *http.Request, registries []portainer.Registry, endpoint *portainer.Endpoint, user *portainer.User, memberships []portainer.TeamMembership) ([]portainer.Registry, *httperror.HandlerError) {
 	namespaceParam, _ := request.RetrieveQueryParameter(r, "namespace", true)
 	isAdmin, err := security.IsAdmin(r)
 	if err != nil {
 		return nil, &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to check user role", Err: err}
 	}
+	if !isAdmin {
+		if err := handler.requestBouncer.AuthorizedEndpointOperation(r, endpoint); err != nil {
+			return nil, &httperror.HandlerError{StatusCode: http.StatusForbidden, Message: "User is not authorized", Err: err}
+		}
+	}
 
 	if namespaceParam != "" {
-		authorized, err := handler.isNamespaceAuthorized(endpoint, namespaceParam, user.ID, memberships, isAdmin)
-		if err != nil {
-			return nil, &httperror.HandlerError{StatusCode: http.StatusNotFound, Message: "Unable to check for namespace authorization", Err: err}
-		}
-		if !authorized {
+		if !isAdmin && !security.NamespaceVisible(r.Context(), namespaceParam) {
 			return nil, &httperror.HandlerError{StatusCode: http.StatusForbidden, Message: "User is not authorized to use namespace", Err: errors.New("user is not authorized to use namespace")}
 		}
 
@@ -98,34 +95,7 @@ func (handler *Handler) filterKubernetesEndpointRegistries(r *http.Request, regi
 		return registries, nil
 	}
 
-	return handler.filterKubernetesRegistriesByUserRole(r, registries, endpoint, user)
-}
-
-func (handler *Handler) isNamespaceAuthorized(endpoint *portainer.Endpoint, namespace string, userId portainer.UserID, memberships []portainer.TeamMembership, isAdmin bool) (bool, error) {
-	if isAdmin || namespace == "" {
-		return true, nil
-	}
-
-	if namespace == "default" {
-		return true, nil
-	}
-
-	kcl, err := handler.K8sClientFactory.GetKubeClient(endpoint)
-	if err != nil {
-		return false, errors.Wrap(err, "unable to retrieve kubernetes client")
-	}
-
-	accessPolicies, err := kcl.GetNamespaceAccessPolicies()
-	if err != nil {
-		return false, errors.Wrap(err, "unable to retrieve environment's namespaces policies")
-	}
-
-	namespacePolicy, ok := accessPolicies[namespace]
-	if !ok {
-		return false, nil
-	}
-
-	return security.AuthorizedAccess(userId, memberships, namespacePolicy.UserAccessPolicies, namespacePolicy.TeamAccessPolicies), nil
+	return filterRegistriesByNamespaces(registries, endpoint.ID, security.NamespaceList(r.Context(), endpoint.ID)), nil
 }
 
 func filterRegistriesByNamespaces(registries []portainer.Registry, endpointId portainer.EndpointID, namespaces []string) []portainer.Registry {
@@ -149,55 +119,6 @@ func registryAccessPoliciesContainsNamespace(registryAccess portainer.RegistryAc
 		}
 	}
 	return false
-}
-
-func (handler *Handler) filterKubernetesRegistriesByUserRole(r *http.Request, registries []portainer.Registry, endpoint *portainer.Endpoint, user *portainer.User) ([]portainer.Registry, *httperror.HandlerError) {
-	err := handler.requestBouncer.AuthorizedEndpointOperation(r, endpoint)
-	if err == security.ErrAuthorizationRequired {
-		return nil, &httperror.HandlerError{StatusCode: http.StatusForbidden, Message: "User is not authorized", Err: errors.New("missing namespace query parameter")}
-	}
-	if err != nil {
-		return nil, &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to retrieve info from request context", Err: err}
-	}
-
-	userNamespaces, err := handler.userNamespaces(endpoint, user)
-	if err != nil {
-		return nil, &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "unable to retrieve user namespaces", Err: err}
-	}
-
-	return filterRegistriesByNamespaces(registries, endpoint.ID, userNamespaces), nil
-}
-
-func (handler *Handler) userNamespaces(endpoint *portainer.Endpoint, user *portainer.User) ([]string, error) {
-	kcl, err := handler.K8sClientFactory.GetKubeClient(endpoint)
-	if err != nil {
-		return nil, err
-	}
-
-	namespaceAuthorizations, err := kcl.GetNamespaceAccessPolicies()
-	if err != nil {
-		return nil, err
-	}
-
-	userMemberships, err := handler.DataStore.TeamMembership().TeamMembershipsByUserID(user.ID)
-	if err != nil {
-		return nil, err
-	}
-
-	var userNamespaces []string
-	for namespace, namespaceAuthorization := range namespaceAuthorizations {
-		if _, ok := namespaceAuthorization.UserAccessPolicies[user.ID]; ok {
-			userNamespaces = append(userNamespaces, namespace)
-			continue
-		}
-		for _, userTeam := range userMemberships {
-			if _, ok := namespaceAuthorization.TeamAccessPolicies[userTeam.TeamID]; ok {
-				userNamespaces = append(userNamespaces, namespace)
-				continue
-			}
-		}
-	}
-	return userNamespaces, nil
 }
 
 func hideRegistryFields(registry *portainer.Registry, hideAccesses bool) {

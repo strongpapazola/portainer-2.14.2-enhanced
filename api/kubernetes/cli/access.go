@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	v1 "k8s.io/api/core/v1"
+	"k8s.io/client-go/util/retry"
 
 	"github.com/pkg/errors"
 	portainer "github.com/portainer/portainer/api"
@@ -36,6 +38,9 @@ func (kcl *KubeClient) GetNamespaceAccessPolicies() (map[string]portainer.K8sNam
 	}
 
 	accessData := configMap.Data[portainerConfigMapAccessPoliciesKey]
+	if accessData == "" {
+		return nil, nil
+	}
 
 	var policies map[string]portainer.K8sNamespaceAccessPolicy
 	err = json.Unmarshal([]byte(accessData), &policies)
@@ -43,60 +48,6 @@ func (kcl *KubeClient) GetNamespaceAccessPolicies() (map[string]portainer.K8sNam
 		return nil, err
 	}
 	return policies, nil
-}
-
-func (kcl *KubeClient) setupNamespaceAccesses(userID int, teamIDs []int, serviceAccountName string, restrictDefaultNamespace bool) error {
-	accessPolicies, err := kcl.GetNamespaceAccessPolicies()
-	if err != nil {
-		return err
-	}
-
-	namespaces, err := kcl.cli.CoreV1().Namespaces().List(context.TODO(), metav1.ListOptions{})
-	if err != nil {
-		return err
-	}
-
-	for _, namespace := range namespaces.Items {
-		if namespace.Name == defaultNamespace && !restrictDefaultNamespace {
-			err = kcl.ensureNamespaceAccessForServiceAccount(serviceAccountName, defaultNamespace)
-			if err != nil {
-				return err
-			}
-			continue
-		}
-
-		policies, ok := accessPolicies[namespace.Name]
-		if !ok || !hasUserAccessToNamespace(userID, teamIDs, policies) {
-			err = kcl.removeNamespaceAccessForServiceAccount(serviceAccountName, namespace.Name)
-			if err != nil {
-				return err
-			}
-			continue
-		}
-
-		err = kcl.ensureNamespaceAccessForServiceAccount(serviceAccountName, namespace.Name)
-		if err != nil && !k8serrors.IsAlreadyExists(err) {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func hasUserAccessToNamespace(userID int, teamIDs []int, policies portainer.K8sNamespaceAccessPolicy) bool {
-	_, userAccess := policies.UserAccessPolicies[portainer.UserID(userID)]
-	if userAccess {
-		return true
-	}
-
-	for _, teamID := range teamIDs {
-		_, teamAccess := policies.TeamAccessPolicies[portainer.TeamID(teamID)]
-		if teamAccess {
-			return true
-		}
-	}
-
-	return false
 }
 
 // UpdateNamespaceAccessPolicies updates the namespace access policies
@@ -115,6 +66,9 @@ func (kcl *KubeClient) UpdateNamespaceAccessPolicies(accessPolicies map[string]p
 		return err
 	}
 
+	if configMap.Data == nil {
+		configMap.Data = map[string]string{}
+	}
 	configMap.Data[portainerConfigMapAccessPoliciesKey] = string(data)
 	_, err = kcl.cli.CoreV1().ConfigMaps(portainerNamespace).Update(context.TODO(), configMap, metav1.UpdateOptions{})
 	if err != nil {
@@ -122,4 +76,52 @@ func (kcl *KubeClient) UpdateNamespaceAccessPolicies(accessPolicies map[string]p
 	}
 
 	return nil
+}
+
+// SetNamespacePolicy merges only the selected namespace in the versioned ConfigMap.
+func (kcl *KubeClient) SetNamespacePolicy(ns string, policy portainer.K8sNamespaceAccessPolicy) error {
+	kcl.lock.Lock()
+	defer kcl.lock.Unlock()
+	ctx := context.Background()
+	if _, err := kcl.cli.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{}); err != nil {
+		return err
+	}
+	maps := kcl.cli.CoreV1().ConfigMaps(portainerNamespace)
+	return retry.OnError(retry.DefaultRetry, func(err error) bool { return k8serrors.IsConflict(err) || k8serrors.IsAlreadyExists(err) }, func() error {
+		cm, err := maps.Get(ctx, portainerConfigMapName, metav1.GetOptions{})
+		create := k8serrors.IsNotFound(err)
+		if create {
+			cm = &v1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: portainerConfigMapName, Namespace: portainerNamespace}}
+		} else if err != nil {
+			return err
+		}
+		var policies map[string]portainer.K8sNamespaceAccessPolicy
+		if raw := cm.Data[portainerConfigMapAccessPoliciesKey]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), &policies); err != nil {
+				return err
+			}
+		}
+		if policies == nil {
+			policies = map[string]portainer.K8sNamespaceAccessPolicy{}
+		}
+		if len(policy.UserAccessPolicies)+len(policy.TeamAccessPolicies) == 0 {
+			delete(policies, ns)
+		} else {
+			policies[ns] = policy
+		}
+		raw, err := json.Marshal(policies)
+		if err != nil {
+			return err
+		}
+		if cm.Data == nil {
+			cm.Data = map[string]string{}
+		}
+		cm.Data[portainerConfigMapAccessPoliciesKey] = string(raw)
+		if create {
+			_, err = maps.Create(ctx, cm, metav1.CreateOptions{})
+		} else {
+			_, err = maps.Update(ctx, cm, metav1.UpdateOptions{})
+		}
+		return err
+	})
 }

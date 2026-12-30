@@ -488,14 +488,15 @@ func (service *Service) EndpointPermissions(user *portainer.User) (portainer.End
 	for i := range endpointGroups {
 		groups[endpointGroups[i].ID] = &endpointGroups[i]
 	}
-	roles := Roles()
+	catalog, err := LoadCatalog(service.dataStore)
+	if err != nil {
+		return nil, err
+	}
 	for i := range endpoints {
 		ep := &endpoints[i]
-		id := EffectiveRole(ep, groups[ep.GroupID], user.ID, userMemberships)
-		for _, role := range roles {
-			if role.ID == id {
-				endpointAuthorizations[ep.ID] = role.Authorizations
-			}
+		role := catalog.Resolve(ep, groups[ep.GroupID], user.ID, userMemberships)
+		if role.ID != 0 {
+			endpointAuthorizations[ep.ID] = role.Authorizations
 		}
 	}
 	return endpointAuthorizations, nil
@@ -510,17 +511,13 @@ func (service *Service) UserIsAdminOrAuthorized(userID portainer.UserID, endpoin
 		return true, nil
 	}
 
-	id, err := service.RoleForUser(userID, endpointID)
+	role, err := service.roleForUser(userID, endpointID)
 	if err != nil {
 		return false, err
 	}
-	for _, role := range Roles() {
-		if role.ID == id {
-			for _, op := range authorizations {
-				if role.Authorizations[op] {
-					return true, nil
-				}
-			}
+	for _, op := range authorizations {
+		if role.Authorizations[op] {
+			return true, nil
 		}
 	}
 	return false, nil

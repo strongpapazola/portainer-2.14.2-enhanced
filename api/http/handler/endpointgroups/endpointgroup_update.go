@@ -24,7 +24,7 @@ type endpointGroupUpdatePayload struct {
 }
 
 func (payload *endpointGroupUpdatePayload) Validate(r *http.Request) error {
-	return authorization.ValidateRoles(payload.UserAccessPolicies, payload.TeamAccessPolicies)
+	return nil
 }
 
 // @id EndpointGroupUpdate
@@ -53,6 +53,15 @@ func (handler *Handler) endpointGroupUpdate(w http.ResponseWriter, r *http.Reque
 	err = request.DecodeAndValidateJSONPayload(r, &payload)
 	if err != nil {
 		return &httperror.HandlerError{http.StatusBadRequest, "Invalid request payload", err}
+	}
+	if payload.UserAccessPolicies != nil || payload.TeamAccessPolicies != nil {
+		catalog, err := authorization.LoadCatalog(handler.DataStore)
+		if err != nil {
+			return httperror.InternalServerError("Unable to load roles", err)
+		}
+		if err = catalog.ValidateRoles(payload.UserAccessPolicies, payload.TeamAccessPolicies); err != nil {
+			return httperror.NewError(http.StatusBadRequest, "Unknown role", err)
+		}
 	}
 
 	endpointGroup, err := handler.DataStore.EndpointGroup().EndpointGroup(portainer.EndpointGroupID(endpointGroupID))

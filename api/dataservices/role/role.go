@@ -71,6 +71,10 @@ func (service *Service) Create(role *portainer.Role) error {
 	return service.connection.CreateObject(
 		BucketName,
 		func(id uint64) (int, interface{}) {
+			// CE reserves the lower range for built-in and legacy roles.
+			if role.Custom {
+				id += 1000
+			}
 			role.ID = portainer.RoleID(id)
 			return int(role.ID), role
 		},
@@ -81,4 +85,8 @@ func (service *Service) Create(role *portainer.Role) error {
 func (service *Service) UpdateRole(ID portainer.RoleID, role *portainer.Role) error {
 	identifier := service.connection.ConvertToKey(int(ID))
 	return service.connection.UpdateObject(BucketName, identifier, role)
+}
+
+func (service *Service) DeleteRole(id portainer.RoleID) error {
+	return service.connection.DeleteObject(BucketName, service.connection.ConvertToKey(int(id)))
 }

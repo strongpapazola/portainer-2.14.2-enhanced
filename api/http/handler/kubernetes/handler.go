@@ -54,6 +54,9 @@ func NewHandler(bouncer *security.RequestBouncer, authorizationService *authoriz
 	// to keep it simple, we've decided to leave it like this.
 	namespaceRouter := endpointRouter.PathPrefix("/namespaces/{namespace}").Subrouter()
 	namespaceRouter.Handle("/system", bouncer.RestrictedAccess(httperror.LoggerHandler(h.namespacesToggleSystem))).Methods(http.MethodPut)
+	// Grant management is a global administration action, including on an
+	// environment where the caller has a narrower namespace role.
+	namespaceRouter.Handle("/access", bouncer.AdminAccess(httperror.LoggerHandler(h.namespaceAccess))).Methods(http.MethodGet, http.MethodPut)
 
 	return h
 }

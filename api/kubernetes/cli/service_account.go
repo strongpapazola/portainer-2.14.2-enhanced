@@ -37,8 +37,10 @@ func (kcl *KubeClient) GetServiceAccountBearerToken(userID int) (string, error) 
 
 // SetupUserServiceAccount will make sure that all the required resources are created inside the Kubernetes
 // cluster before creating a ServiceAccount and a ServiceAccountToken for the specified Portainer user.
-//It will also create required default RoleBinding and ClusterRoleBinding rules.
-func (kcl *KubeClient) SetupUserServiceAccount(userID int, teamIDs []int, restrictDefaultNamespace bool) error {
+// It will also create required default RoleBinding and ClusterRoleBinding rules.
+func (kcl *KubeClient) SetupUserServiceAccount(userID int, permissions map[string]portainer.K8sNamespacePermission) error {
+	kcl.lock.Lock()
+	defer kcl.lock.Unlock()
 	serviceAccountName := UserServiceAccountName(userID, kcl.instanceID)
 
 	err := kcl.ensureRequiredResourcesExist()
@@ -61,7 +63,7 @@ func (kcl *KubeClient) SetupUserServiceAccount(userID int, teamIDs []int, restri
 		return err
 	}
 
-	return kcl.setupNamespaceAccesses(userID, teamIDs, serviceAccountName, restrictDefaultNamespace)
+	return kcl.setupNamespaceAccesses(serviceAccountName, permissions)
 }
 
 func (kcl *KubeClient) ensureRequiredResourcesExist() error {
@@ -143,6 +145,9 @@ func (kcl *KubeClient) removeNamespaceAccessForServiceAccount(serviceAccountName
 		}
 	}
 
+	if len(updatedSubjects) == len(roleBinding.Subjects) {
+		return nil
+	}
 	roleBinding.Subjects = updatedSubjects
 
 	_, err = kcl.cli.RbacV1().RoleBindings(namespace).Update(context.TODO(), roleBinding, metav1.UpdateOptions{})

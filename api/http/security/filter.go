@@ -91,7 +91,7 @@ func FilterEndpoints(endpoints []portainer.Endpoint, groups []portainer.Endpoint
 		for _, endpoint := range endpoints {
 			endpointGroup := getAssociatedGroup(&endpoint, groups)
 
-			if authorizedEndpointAccess(&endpoint, endpointGroup, context.UserID, context.UserMemberships) {
+			if context.Catalog.Resolve(&endpoint, endpointGroup, context.UserID, context.UserMemberships).ID != 0 {
 				filteredEndpoints = append(filteredEndpoints, endpoint)
 			}
 		}

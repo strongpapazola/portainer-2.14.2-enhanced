@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	portainer "github.com/portainer/portainer/api"
-	"github.com/portainer/portainer/api/internal/authorization"
 )
 
 // IsAdmin returns true if the logged-in user is an admin
@@ -112,13 +111,6 @@ func AuthorizedIsTeamLeader(context *RestrictedRequestContext) bool {
 // AuthorizedIsAdmin ensure that the user is an admin
 func AuthorizedIsAdmin(context *RestrictedRequestContext) bool {
 	return context.IsAdmin
-}
-
-// authorizedEndpointAccess ensure that the user can access the specified environment(endpoint).
-// It will check if the user is part of the authorized users or part of a team that is
-// listed in the authorized teams of the environment(endpoint) and the associated group.
-func authorizedEndpointAccess(endpoint *portainer.Endpoint, endpointGroup *portainer.EndpointGroup, userID portainer.UserID, memberships []portainer.TeamMembership) bool {
-	return authorization.EffectiveRole(endpoint, endpointGroup, userID, memberships) != 0
 }
 
 // authorizedEndpointGroupAccess ensure that the user can access the specified environment(endpoint) group.

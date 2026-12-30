@@ -13,14 +13,19 @@ import (
 )
 
 type environmentGrant struct {
-	endpoint portainer.EndpointID
-	role     portainer.RoleID
+	endpoint   portainer.EndpointID
+	role       portainer.Role
+	namespaces map[string]portainer.Role
 }
 
 func EnvironmentRole(ctx context.Context, id portainer.EndpointID) portainer.RoleID {
+	return CurrentRole(ctx, id).ID
+}
+
+func CurrentRole(ctx context.Context, id portainer.EndpointID) portainer.Role {
 	grant, ok := ctx.Value(contextEnvironmentGrant).(environmentGrant)
 	if !ok || grant.endpoint != id {
-		return 0
+		return portainer.Role{}
 	}
 	return grant.role
 }
@@ -32,21 +37,21 @@ var (
 	logRead            = regexp.MustCompile("(^|/)(log|logs)(/|$)")
 )
 
-func permits(role portainer.RoleID, id portainer.EndpointID, r *http.Request) bool {
-	if role == 0 {
+func permits(role portainer.Role, id portainer.EndpointID, r *http.Request) bool {
+	if role.ID == 0 {
 		return false
 	}
-	if role == authorization.EnvironmentAdmin {
+	if role.ID == authorization.EnvironmentAdmin {
 		return true
 	}
 	// Native Kubernetes namespace administration is an environment-admin operation.
 	if strings.HasPrefix(r.URL.Path, "/kubernetes/") && r.Method != http.MethodGet {
 		return false
 	}
-	if role == authorization.Standard {
+	if role.ID == authorization.Standard {
 		return true
 	}
-	if role != authorization.Operator && role != authorization.Helpdesk && role != authorization.ReadOnly {
+	if !role.Custom && role.ID != authorization.Operator && role.ID != authorization.Helpdesk && role.ID != authorization.ReadOnly {
 		return false
 	}
 
@@ -58,13 +63,12 @@ func permits(role portainer.RoleID, id portainer.EndpointID, r *http.Request) bo
 	prefix := "/" + strconv.Itoa(int(id))
 	if strings.HasPrefix(p, prefix+"/") {
 		target := strings.TrimPrefix(p, prefix)
-		if role == authorization.Operator {
-			if r.Method == http.MethodPost && containerOperation.MatchString(target) && r.ContentLength == 0 {
-				return true
-			}
-			if (r.Method == http.MethodPut || r.Method == http.MethodPatch) && scaleOperation.MatchString(target) {
-				return true
-			}
+		if r.Method == http.MethodPost && containerOperation.MatchString(target) && r.ContentLength == 0 {
+			action := path.Base(target)
+			return role.Authorizations[portainer.Authorization("DockerContainer"+strings.ToUpper(action[:1])+action[1:])]
+		}
+		if (r.Method == http.MethodPut || r.Method == http.MethodPatch) && scaleOperation.MatchString(target) {
+			return role.Authorizations[authorization.KubernetesScale]
 		}
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -73,11 +77,29 @@ func permits(role portainer.RoleID, id portainer.EndpointID, r *http.Request) bo
 	return AllowsResourceRead(role, p)
 }
 
-// The page aggregator also performs reads directly through the Kubernetes transport.
-func AllowsResourceRead(role portainer.RoleID, resource string) bool {
-	if !authorization.Restricted(role) {
+func AllowsResourceRead(role portainer.Role, resource string) bool {
+	if role.ID == 0 {
+		return false
+	}
+	if !authorization.Restricted(role.ID) {
 		return true
 	}
 	p := strings.TrimRight(strings.ToLower(strings.SplitN(resource, "?", 2)[0]), "/")
-	return !sensitiveRead.MatchString(p) && (role != authorization.ReadOnly || !logRead.MatchString(p))
+	if sensitiveRead.MatchString(p) {
+		return false
+	}
+	if !logRead.MatchString(p) {
+		return true
+	}
+	switch {
+	case strings.HasSuffix(p, "/log") && strings.Contains(p, "/pods/"):
+		return role.Authorizations[authorization.KubernetesLogs]
+	case strings.HasSuffix(p, "/logs") && strings.Contains(p, "/containers/"):
+		return role.Authorizations[portainer.OperationDockerContainerLogs]
+	case strings.HasSuffix(p, "/logs") && strings.Contains(p, "/services/"):
+		return role.Authorizations[portainer.OperationDockerServiceLogs]
+	case strings.HasSuffix(p, "/logs") && strings.Contains(p, "/tasks/"):
+		return role.Authorizations[portainer.OperationDockerTaskLogs]
+	}
+	return false
 }

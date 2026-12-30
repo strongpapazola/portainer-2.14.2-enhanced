@@ -34,7 +34,7 @@
                   <i class="fa fa-sort-alpha-up" aria-hidden="true" ng-if="$ctrl.state.orderBy === 'Description' && $ctrl.state.reverseOrder"></i>
                 </a>
               </th>
-              <th class="be-visual-indicator-col"></th>
+              <th>Role type</th>
             </tr>
           </thead>
           <tbody>
@@ -44,11 +44,9 @@
             >
               <td>{{ item.Name }}</td>
               <td>{{ item.Description }}</td>
-              <td class="be-visual-indicator-col" ng-switch on="$ctrl.isDefaultItem(item)">
-                <span ng-switch-when="false">
-                  <be-feature-indicator feature="$ctrl.limitedFeature"></be-feature-indicator>
-                </span>
-                <b ng-switch-when="true">Default</b>
+              <td>
+                <button ng-if="item.Custom" class="btn btn-sm btn-default" type="button" ng-click="$ctrl.edit(item)" aria-label="Edit {{ item.Name }}">Edit role</button>
+                <span ng-if="!item.Custom">{{ $ctrl.isDefaultItem(item) ? 'Default' : 'Built-in' }}</span>
               </td>
             </tr>
             <tr ng-if="!$ctrl.dataset">

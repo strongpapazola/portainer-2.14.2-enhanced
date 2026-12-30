@@ -130,7 +130,7 @@ func (transport *baseTransport) getRoundTripToken(request *http.Request, tokenMa
 	if tokenData.Role == portainer.AdministratorRole {
 		token = tokenManager.GetAdminServiceAccountToken()
 	} else {
-		token, err = tokenManager.GetUserServiceAccountToken(int(tokenData.ID), transport.endpoint.ID)
+		token, err = tokenManager.tokenForRoles(int(tokenData.ID), security.NamespaceRoles(request.Context(), transport.endpoint.ID))
 		if err != nil {
 			log.Printf("Failed retrieving service account token: %v", err)
 			return "", err

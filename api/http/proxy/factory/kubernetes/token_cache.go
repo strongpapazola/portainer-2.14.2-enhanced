@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	portainer "github.com/portainer/portainer/api"
 	"strconv"
 	"sync"
 
@@ -14,6 +15,7 @@ type (
 	}
 
 	tokenCache struct {
+		permissions    map[int]map[string]portainer.K8sNamespacePermission
 		userTokenCache cmap.ConcurrentMap
 		mutex          sync.Mutex
 	}
@@ -52,13 +54,17 @@ func (manager *TokenCacheManager) GetOrCreateTokenCache(endpointID int) *tokenCa
 // RemoveUserFromCache will ensure that the specific userID is removed from all registered caches.
 func (manager *TokenCacheManager) RemoveUserFromCache(userID int) {
 	for cache := range manager.tokenCaches.IterBuffered() {
-		cache.Val.(*tokenCache).removeToken(userID)
+		c := cache.Val.(*tokenCache)
+		c.mutex.Lock()
+		c.removeToken(userID)
+		c.mutex.Unlock()
 	}
 }
 
 func newTokenCache() *tokenCache {
 	return &tokenCache{
 		userTokenCache: cmap.New(),
+		permissions:    make(map[int]map[string]portainer.K8sNamespacePermission),
 		mutex:          sync.Mutex{},
 	}
 }
@@ -80,5 +86,6 @@ func (cache *tokenCache) addToken(userID int, token string) {
 
 func (cache *tokenCache) removeToken(userID int) {
 	key := strconv.Itoa(userID)
+	delete(cache.permissions, userID)
 	cache.userTokenCache.Remove(key)
 }

@@ -2,7 +2,10 @@ package authorization
 
 import (
 	"errors"
+
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/dataservices"
+	"strings"
 )
 
 const (
@@ -42,6 +45,12 @@ func Roles() []portainer.Role {
 	for i := range roles {
 		role := &roles[i]
 		role.Priority = rolePriority[role.ID]
+		if role.ID != ReadOnly {
+			role.Authorizations[KubernetesLogs] = true
+		}
+		if role.ID == Operator || !Restricted(role.ID) {
+			role.Authorizations[KubernetesScale] = true
+		}
 		if Restricted(role.ID) {
 			for _, op := range []portainer.Authorization{portainer.OperationDockerSecretInspect, portainer.OperationDockerSecretList, portainer.OperationPortainerStackFile, portainer.OperationDockerContainerArchiveInfo, portainer.OperationDockerImageGet, portainer.OperationDockerImageGetAll, portainer.OperationPortainerWebhookList, portainer.EndpointResourcesAccess} {
 				delete(role.Authorizations, op)
@@ -55,74 +64,192 @@ func Restricted(role portainer.RoleID) bool {
 	return role != EnvironmentAdmin && role != Standard
 }
 
-func normalize(id portainer.RoleID) portainer.RoleID {
-	if id == 0 {
-		return Standard
-	} // Existing CE grants did not specify a role.
-	if rolePriority[id] == 0 {
-		return 0
-	}
-	return id
+const (
+	KubernetesLogs  portainer.Authorization = "KubernetesPodLogs"
+	KubernetesScale portainer.Authorization = "KubernetesWorkloadScale"
+)
+
+var selectable = map[portainer.Authorization]bool{
+	portainer.OperationDockerContainerStart: true, portainer.OperationDockerContainerStop: true,
+	portainer.OperationDockerContainerRestart: true, portainer.OperationDockerContainerPause: true,
+	portainer.OperationDockerContainerUnpause: true, portainer.OperationDockerContainerLogs: true,
+	portainer.OperationDockerServiceLogs: true, portainer.OperationDockerTaskLogs: true,
+	KubernetesLogs: true, KubernetesScale: true,
 }
 
-func ValidateRoles(users portainer.UserAccessPolicies, teams portainer.TeamAccessPolicies) error {
+// Catalog is an immutable snapshot for one request. Never trust a stored
+// authorization map or priority supplied by a client or a legacy CE database.
+type Catalog map[portainer.RoleID]portainer.Role
+
+func Builtins() Catalog {
+	c := Catalog{}
+	for _, r := range Roles() {
+		c[r.ID] = r
+	}
+	return c
+}
+
+func (c Catalog) CustomRole(id portainer.RoleID, name, description string, actions []portainer.Authorization) (portainer.Role, error) {
+	r := portainer.Role{ID: id, Custom: true, Name: strings.TrimSpace(name), Description: strings.TrimSpace(description), Actions: actions, Priority: 6, Authorizations: copyPermissions(c[ReadOnly].Authorizations)}
+	if r.Name == "" || len(r.Name) > 80 || len(r.Description) > 512 || len(actions) > len(selectable) {
+		return portainer.Role{}, errors.New("invalid custom role name, description or actions")
+	}
+	for _, op := range actions {
+		if !selectable[op] || r.Authorizations[op] {
+			return portainer.Role{}, errors.New("unknown or duplicate role action")
+		}
+		r.Authorizations[op] = true
+	}
+	return r, nil
+}
+
+func LoadCatalog(store dataservices.DataStore) (Catalog, error) {
+	c := Builtins()
+	if store.Role() == nil {
+		return c, nil
+	}
+	rows, err := store.Role().Roles()
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.ID <= 1000 || !row.Custom {
+			continue
+		}
+		r, err := c.CustomRole(row.ID, row.Name, row.Description, row.Actions)
+		if err == nil {
+			c[row.ID] = r
+		}
+	}
+	return c, nil
+}
+
+func (c Catalog) lookup(id portainer.RoleID) portainer.Role {
+	if id == 0 {
+		id = Standard
+	}
+	return c[id]
+}
+
+func (c Catalog) ValidateRoles(users portainer.UserAccessPolicies, teams portainer.TeamAccessPolicies) error {
 	for _, p := range users {
-		if normalize(p.RoleID) == 0 {
-			return errors.New("invalid user environment role")
+		if c.lookup(p.RoleID).ID == 0 {
+			return errors.New("invalid user role")
 		}
 	}
 	for _, p := range teams {
-		if normalize(p.RoleID) == 0 {
-			return errors.New("invalid team environment role")
+		if c.lookup(p.RoleID).ID == 0 {
+			return errors.New("invalid team role")
 		}
 	}
 	return nil
 }
 
-// EffectiveRole returns zero for no grant or a malformed policy. Never fall
-// through from an invalid override to a broader inherited grant.
-func EffectiveRole(endpoint *portainer.Endpoint, group *portainer.EndpointGroup, user portainer.UserID, memberships []portainer.TeamMembership) portainer.RoleID {
+// Intersect keeps only common permissions for overlapping team grants.
+// Custom roles always remain restricted, even when combined with an admin.
+func Intersect(a, b portainer.Role) portainer.Role {
+	if a.ID == 0 || b.ID == 0 {
+		return portainer.Role{}
+	}
+	if a.Priority < b.Priority || (a.Priority == b.Priority && a.ID > b.ID) {
+		a, b = b, a
+	}
+	if !a.Custom || !Restricted(b.ID) {
+		return a
+	}
+	a.Authorizations = copyPermissions(a.Authorizations)
+	for op := range a.Authorizations {
+		if !b.Authorizations[op] {
+			delete(a.Authorizations, op)
+		}
+	}
+	return a
+}
+
+func (c Catalog) Resolve(endpoint *portainer.Endpoint, group *portainer.EndpointGroup, user portainer.UserID, memberships []portainer.TeamMembership) portainer.Role {
 	if group == nil {
 		group = &portainer.EndpointGroup{}
 	}
 	if p, ok := endpoint.UserAccessPolicies[user]; ok {
-		return normalize(p.RoleID)
+		return c.lookup(p.RoleID)
 	}
 	if p, ok := group.UserAccessPolicies[user]; ok {
-		return normalize(p.RoleID)
+		return c.lookup(p.RoleID)
 	}
 	for _, policies := range []portainer.TeamAccessPolicies{endpoint.TeamAccessPolicies, group.TeamAccessPolicies} {
-		var selected portainer.RoleID
-		for _, membership := range memberships {
-			if p, ok := policies[membership.TeamID]; ok {
-				id := normalize(p.RoleID)
-				if id == 0 {
-					return 0
+		var selected portainer.Role
+		for _, m := range memberships {
+			if p, ok := policies[m.TeamID]; ok {
+				r := c.lookup(p.RoleID)
+				if r.ID == 0 {
+					return portainer.Role{}
 				}
-				if rolePriority[id] > rolePriority[selected] {
-					selected = id
+				if selected.ID == 0 {
+					selected = r
+				} else {
+					selected = Intersect(selected, r)
 				}
 			}
 		}
-		if selected != 0 {
+		if selected.ID != 0 {
 			return selected
 		}
 	}
-	return 0
+	return portainer.Role{}
 }
 
-func (service *Service) RoleForUser(user portainer.UserID, id portainer.EndpointID) (portainer.RoleID, error) {
+func (c Catalog) NamespaceRoles(env portainer.Role, policies map[string]portainer.K8sNamespaceAccessPolicy, restrictDefault bool, user portainer.UserID, memberships []portainer.TeamMembership) map[string]portainer.Role {
+	result := map[string]portainer.Role{}
+	if !restrictDefault {
+		result["default"] = env
+	}
+	for ns, policy := range policies {
+		// This namespace contains the policy ConfigMap and Hub service accounts.
+		if ns == "portainer" {
+			continue
+		}
+		ep := portainer.Endpoint{UserAccessPolicies: policy.UserAccessPolicies, TeamAccessPolicies: policy.TeamAccessPolicies}
+		r := c.Resolve(&ep, nil, user, memberships)
+		if r.ID == 0 && ns == "default" && !restrictDefault {
+			// Only an absent grant may inherit the open default. An unknown ID must deny.
+			if !userAccess(user, policy.UserAccessPolicies, policy.TeamAccessPolicies, memberships) {
+				continue
+			}
+		}
+		result[ns] = Intersect(env, r)
+	}
+	return result
+}
+
+func (service *Service) roleForUser(user portainer.UserID, id portainer.EndpointID) (portainer.Role, error) {
 	endpoint, err := service.dataStore.Endpoint().Endpoint(id)
 	if err != nil {
-		return 0, err
+		return portainer.Role{}, err
 	}
 	group, err := service.dataStore.EndpointGroup().EndpointGroup(endpoint.GroupID)
 	if err != nil {
-		return 0, err
+		return portainer.Role{}, err
 	}
 	teams, err := service.dataStore.TeamMembership().TeamMembershipsByUserID(user)
 	if err != nil {
-		return 0, err
+		return portainer.Role{}, err
 	}
-	return EffectiveRole(endpoint, group, user, teams), nil
+	c, err := LoadCatalog(service.dataStore)
+	if err != nil {
+		return portainer.Role{}, err
+	}
+	return c.Resolve(endpoint, group, user, teams), nil
+}
+
+func (service *Service) RoleForUser(user portainer.UserID, id portainer.EndpointID) (portainer.RoleID, error) {
+	role, err := service.roleForUser(user, id)
+	return role.ID, err
+}
+
+func copyPermissions(src portainer.Authorizations) portainer.Authorizations {
+	out := make(portainer.Authorizations, len(src))
+	for key, value := range src {
+		out[key] = value
+	}
+	return out
 }

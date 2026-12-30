@@ -8,7 +8,11 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"strings"
 
+	"github.com/portainer/libhttp/response"
+	"github.com/portainer/portainer/api/http/security"
+	v1 "k8s.io/api/core/v1"
 	"net/http"
+	"net/http/httputil"
 )
 
 func (handler *Handler) authorizedKubernetesEndpoint(r *http.Request) (*portainer.Endpoint, *httperror.HandlerError) {
@@ -67,6 +71,31 @@ func (handler *Handler) proxyRequestsToKubernetesAPI(w http.ResponseWriter, r *h
 		return handlerErr
 	}
 	endpointID := endpoint.ID
+	if security.EnvironmentRole(r.Context(), endpointID) != 0 && strings.TrimSuffix(r.URL.Path, "/") == fmt.Sprintf("/%d/kubernetes/api/v1/namespaces", endpointID) {
+		upstream, ok := proxy.(*httputil.ReverseProxy)
+		if !ok {
+			return httperror.InternalServerError("Invalid Kubernetes proxy", nil)
+		}
+		remaining := int64(maxOverviewBytes)
+		reader := kubeOverviewReader{proxy: upstream, remaining: &remaining}
+		if endpoint.Type != portainer.KubernetesLocalEnvironment {
+			reader.prefix = "/kubernetes"
+		}
+		var list v1.NamespaceList
+		if _, err := reader.get(r.Context(), "/api/v1/namespaces?"+r.URL.RawQuery, kubeJSON, &list); err != nil {
+			return overviewError(err)
+		}
+		visible := make([]v1.Namespace, 0, len(list.Items))
+		for _, ns := range list.Items {
+			if security.NamespaceVisible(r.Context(), ns.Name) {
+				visible = append(visible, ns)
+			}
+		}
+		list.Items = visible
+		list.RemainingItemCount = nil
+		w.Header().Set("Cache-Control", "no-store")
+		return response.JSON(w, list)
+	}
 	//  For KubernetesLocalEnvironment
 	requestPrefix := fmt.Sprintf("/%d/kubernetes", endpointID)
 

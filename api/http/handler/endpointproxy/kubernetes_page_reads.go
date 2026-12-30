@@ -75,13 +75,15 @@ func (p *kubePage) run(ctx context.Context) error {
 	for key := range reads {
 		keys = append(keys, key)
 	}
-	role := security.EnvironmentRole(ctx, p.Context.Endpoint.ID)
+
 	results := make([]pageResponse, len(keys))
 	err := parallelOverviewQueries(ctx, len(keys), func(ctx context.Context, i int) error {
 		read := reads[keys[i]]
 		var err error
 		switch {
-		case !read.local && !read.configList && role != 0 && !security.AllowsResourceRead(role, read.path):
+		case read.configList && security.RestrictedSecretList(ctx, read.path):
+			results[i] = pageResponse{Status: 200, Body: json.RawMessage(`{"items":[]}`)}
+		case !read.local && !security.AllowsPageRead(ctx, read.path, read.configList):
 			results[i] = failedRead(http.StatusForbidden)
 		case read.local:
 			results[i], err = p.localRead(ctx, read.path)

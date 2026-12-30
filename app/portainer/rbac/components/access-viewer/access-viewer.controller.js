@@ -54,7 +54,15 @@ export default class AccessViewerController {
   }
 
   findLowestRole(policies) {
-    return _.first(_.orderBy(policies, 'RolePriority', 'desc'));
+    const ranked = _.orderBy(policies, ['RolePriority', 'RoleId'], ['desc', 'asc']);
+    if (ranked.length > 1 && this.roles[ranked[0].RoleId]?.Custom) {
+      return {
+        ...ranked[0],
+        RoleName: ranked.map((policy) => policy.RoleName).join(' & ') + ' (shared permissions)',
+        TeamName: ranked.map((policy) => policy.TeamName).join(', '),
+      };
+    }
+    return ranked[0];
   }
 
   getRoleFromUserEndpointPolicy(user, endpoint) {

@@ -509,6 +509,12 @@ type (
 
 	K8sNodesLimits map[string]*K8sNodeLimits
 
+	K8sNamespacePermission struct {
+		Edit  bool
+		Logs  bool
+		Scale bool
+	}
+
 	K8sNamespaceAccessPolicy struct {
 		UserAccessPolicies UserAccessPolicies `json:"UserAccessPolicies"`
 		TeamAccessPolicies TeamAccessPolicies `json:"TeamAccessPolicies"`
@@ -750,6 +756,8 @@ type (
 	// Role represents a set of authorizations that can be associated to a user or
 	// to a team.
 	Role struct {
+		Custom  bool            `json:"Custom,omitempty"`
+		Actions []Authorization `json:"Actions,omitempty"`
 		// Role Identifier
 		ID RoleID `json:"Id" example:"1"`
 		// Role name
@@ -1320,7 +1328,7 @@ type (
 
 	// KubeClient represents a service used to query a Kubernetes environment(endpoint)
 	KubeClient interface {
-		SetupUserServiceAccount(userID int, teamIDs []int, restrictDefaultNamespace bool) error
+		SetupUserServiceAccount(userID int, permissions map[string]K8sNamespacePermission) error
 		GetServiceAccount(tokendata *TokenData) (*v1.ServiceAccount, error)
 		GetServiceAccountBearerToken(userID int) (string, error)
 		CreateUserShellPod(ctx context.Context, serviceAccountName, shellPodImage string) (*KubernetesShellPod, error)
@@ -1330,6 +1338,7 @@ type (
 		GetNodesLimits() (K8sNodesLimits, error)
 		GetNamespaceAccessPolicies() (map[string]K8sNamespaceAccessPolicy, error)
 		UpdateNamespaceAccessPolicies(accessPolicies map[string]K8sNamespaceAccessPolicy) error
+		SetNamespacePolicy(namespace string, policy K8sNamespaceAccessPolicy) error
 		DeleteRegistrySecret(registry *Registry, namespace string) error
 		CreateRegistrySecret(registry *Registry, namespace string) error
 		IsRegistrySecret(namespace, secretName string) (bool, error)

@@ -322,8 +322,8 @@ func (p *kubePage) plan(view, ns, name, id string) error {
 		}
 		p.local(registries)
 	case "kubernetes.resourcePools.resourcePool.access":
-		p.kube(core+n, core+n+"/resourcequotas/portainer-rq-"+ns, core+"/namespaces/portainer/configmaps/portainer-config")
-		p.local(p.endpoint, fmt.Sprintf("endpoint_groups/%d", p.Context.Endpoint.GroupID), "users", "teams")
+		p.kube(core+n, core+n+"/resourcequotas/portainer-rq-"+ns)
+		p.local(p.endpoint, fmt.Sprintf("endpoint_groups/%d", p.Context.Endpoint.GroupID), "users", "teams", "roles", fmt.Sprintf("kubernetes/%d/namespaces/%s/access", p.Context.Endpoint.ID, ns))
 	case "kubernetes.applications.new", "kubernetes.applications.application.edit":
 		p.quotas()
 		p.kube(nodes)

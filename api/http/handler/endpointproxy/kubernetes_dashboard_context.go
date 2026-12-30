@@ -7,7 +7,6 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/demo"
 	"github.com/portainer/portainer/api/http/security"
-	"github.com/portainer/portainer/api/internal/authorization"
 )
 
 type dashboardEnvironment struct {
@@ -74,14 +73,9 @@ func (handler *Handler) dashboardContext(r *http.Request, endpoint *portainer.En
 	teamSync := settings.AuthenticationMethod == portainer.AuthenticationLDAP &&
 		len(settings.LDAPSettings.GroupSearchSettings) > 0 && settings.LDAPSettings.GroupSearchSettings[0].GroupBaseDN != ""
 	authorizations := portainer.EndpointAuthorizations{}
-	if roleID := security.EnvironmentRole(r.Context(), endpoint.ID); roleID != 0 {
-		for _, role := range authorization.Roles() {
-			if role.ID == roleID {
-				authorizations[endpoint.ID] = role.Authorizations
-			}
-		}
+	if role := security.CurrentRole(r.Context(), endpoint.ID); role.ID != 0 {
+		authorizations[endpoint.ID] = role.Authorizations
 	}
-
 	return &dashboardContext{
 		Endpoint: dashboardEnvironment{
 			ID: endpoint.ID, Name: endpoint.Name, Type: endpoint.Type, URL: endpoint.URL,

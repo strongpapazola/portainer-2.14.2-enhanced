@@ -8,6 +8,7 @@ export const rolesDatatable = {
     titleText: '@',
     titleIcon: '@',
     dataset: '<',
+    edit: '<',
     tableKey: '@',
     orderBy: '@',
     reverseOrder: '<',

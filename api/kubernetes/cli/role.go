@@ -22,7 +22,7 @@ func getPortainerUserDefaultPolicies() []rbacv1.PolicyRule {
 		},
 		{
 			Verbs:     []string{"list", "get"},
-			Resources: []string{"namespaces", "pods", "nodes"},
+			Resources: []string{"nodes"},
 			APIGroups: []string{"metrics.k8s.io"},
 		},
 	}

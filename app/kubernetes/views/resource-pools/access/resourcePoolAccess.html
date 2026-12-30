@@ -36,8 +36,8 @@
               <label class="col-sm-3 col-lg-2 control-label text-left"> Select user(s) and/or team(s) </label>
               <div class="col-sm-9 col-lg-4">
                 <span class="small text-muted" ng-if="ctrl.availableUsersAndTeams.length === 0">
-                  No user nor team access has been set on the environment. Head over to the
-                  <a ui-sref="portainer.endpoints.endpoint.access({id: ctrl.endpointId})">environment access view</a> to manage them.
+                  No more users or teams are available. Head over to the
+                  <a ui-sref="portainer.endpoints.endpoint.access({id: ctrl.endpoint.Id})">environment access view</a> to manage them.
                 </span>
                 <span
                   isteven-multi-select
@@ -55,15 +55,21 @@
               </div>
             </div>
 
-            <!-- actions -->
+            <div class="form-group">
+              <label for="namespace-role" class="col-sm-3 col-lg-2 control-label text-left">Namespace role</label>
+              <div class="col-sm-9 col-lg-6">
+                <select id="namespace-role" class="form-control" ng-model="ctrl.formValues.roleId" ng-options="role.Id as role.Name for role in ctrl.roles"></select>
+                <p class="help-block">A namespace role can only narrow environment permissions. Direct user grants take precedence over team grants.</p>
+              </div>
+            </div>
             <div class="form-group">
               <div class="col-sm-12">
                 <button
                   type="submit"
                   class="btn btn-primary btn-sm"
-                  ng-disabled="(ctrl.availableUsersAndTeams | filter:{ticked:true}).length === 0 || ctrl.actionInProgress"
+                  ng-disabled="(ctrl.availableUsersAndTeams | filter:{ticked:true}).length === 0 || ctrl.state.actionInProgress"
                   ng-click="ctrl.authorizeAccess()"
-                  button-spinner="ctrl.actionInProgress"
+                  button-spinner="ctrl.state.actionInProgress"
                 >
                   <span ng-hide="ctrl.state.actionInProgress"><i class="fa fa-plus" aria-hidden="true"></i> Create access</span>
                   <span ng-show="ctrl.state.actionInProgress">Creating access...</span>
@@ -87,6 +93,9 @@
         order-by="Name"
         dataset="ctrl.authorizedUsersAndTeams"
         remove-action="ctrl.unauthorizeAccess"
+        show-roles="true"
+        roles="ctrl.roles"
+        update-action="ctrl.updateAction"
       >
       </access-datatable>
     </div>

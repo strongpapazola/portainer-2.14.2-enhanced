@@ -59,6 +59,9 @@ func (handler *Handler) helmInstall(w http.ResponseWriter, r *http.Request) *htt
 			Err:        err,
 		}
 	}
+	if security.RestrictedNamespace(r.Context(), payload.Namespace) {
+		return httperror.NewError(http.StatusForbidden, "Namespace access denied", nil)
+	}
 
 	release, err := handler.installChart(r, payload)
 	if err != nil {
