@@ -60,7 +60,8 @@ func (d *testDatastore) Registry() dataservices.RegistryService { return d.regis
 func (d *testDatastore) ResourceControl() dataservices.ResourceControlService {
 	return d.resourceControl
 }
-func (d *testDatastore) Role() dataservices.RoleService { return d.role }
+func (d *testDatastore) Role() dataservices.RoleService         { return d.role }
+func (d *testDatastore) AuditLog() dataservices.AuditLogService { return nil }
 func (d *testDatastore) APIKeyRepository() dataservices.APIKeyRepository {
 	return d.apiKeyRepositoryService
 }

@@ -8,6 +8,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/dataservices/apikeyrepository"
+	"github.com/portainer/portainer/api/dataservices/auditlog"
 	"github.com/portainer/portainer/api/dataservices/customtemplate"
 	"github.com/portainer/portainer/api/dataservices/dockerhub"
 	"github.com/portainer/portainer/api/dataservices/edgegroup"
@@ -56,6 +57,7 @@ type Store struct {
 	RegistryService           *registry.Service
 	ResourceControlService    *resourcecontrol.Service
 	RoleService               *role.Service
+	AuditLogService           *auditlog.Service
 	APIKeyRepositoryService   *apikeyrepository.Service
 	ScheduleService           *schedule.Service
 	SettingsService           *settings.Service
@@ -76,6 +78,12 @@ func (store *Store) initServices() error {
 		return err
 	}
 	store.RoleService = authorizationsetService
+
+	auditLogService, err := auditlog.NewService(store.connection)
+	if err != nil {
+		return err
+	}
+	store.AuditLogService = auditLogService
 
 	customTemplateService, err := customtemplate.NewService(store.connection)
 	if err != nil {
@@ -290,6 +298,10 @@ func (store *Store) Role() dataservices.RoleService {
 	return store.RoleService
 }
 
+func (store *Store) AuditLog() dataservices.AuditLogService {
+	return store.AuditLogService
+}
+
 // APIKeyRepository gives access to the api-key data management layer
 func (store *Store) APIKeyRepository() dataservices.APIKeyRepository {
 	return store.APIKeyRepositoryService
@@ -346,6 +358,7 @@ func (store *Store) Webhook() dataservices.WebhookService {
 }
 
 type storeExport struct {
+	AuditLog           []portainer.AuditLog           `json:"audit_logs,omitempty"`
 	CustomTemplate     []portainer.CustomTemplate     `json:"customtemplates,omitempty"`
 	EdgeGroup          []portainer.EdgeGroup          `json:"edgegroups,omitempty"`
 	EdgeJob            []portainer.EdgeJob            `json:"edgejobs,omitempty"`
@@ -562,6 +575,11 @@ func (store *Store) Export(filename string) (err error) {
 		"INSTANCE_ID": instance,
 	}
 
+	backup.AuditLog, err = store.AuditLog().AuditLogs()
+	if err != nil {
+		return err
+	}
+
 	backup.Metadata, err = store.connection.BackupMetadata()
 	if err != nil {
 		logrus.WithError(err).Errorf("Exporting Metadata")
@@ -676,5 +694,10 @@ func (store *Store) Import(filename string) (err error) {
 		store.Webhook().UpdateWebhook(v.ID, &v)
 	}
 
+	for _, event := range backup.AuditLog {
+		if err := store.connection.CreateObjectWithId(auditlog.BucketName, event.ID%auditlog.MaxEvents, &event); err != nil {
+			return err
+		}
+	}
 	return store.connection.RestoreMetadata(backup.Metadata)
 }

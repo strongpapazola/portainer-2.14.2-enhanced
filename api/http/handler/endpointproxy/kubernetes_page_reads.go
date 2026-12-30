@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/http/security"
 )
 
 // Portainer reads re-enter their normal authenticated handlers. Only the server
@@ -74,11 +75,14 @@ func (p *kubePage) run(ctx context.Context) error {
 	for key := range reads {
 		keys = append(keys, key)
 	}
+	role := security.EnvironmentRole(ctx, p.Context.Endpoint.ID)
 	results := make([]pageResponse, len(keys))
 	err := parallelOverviewQueries(ctx, len(keys), func(ctx context.Context, i int) error {
 		read := reads[keys[i]]
 		var err error
 		switch {
+		case !read.local && !read.configList && role != 0 && !security.AllowsResourceRead(role, read.path):
+			results[i] = failedRead(http.StatusForbidden)
 		case read.local:
 			results[i], err = p.localRead(ctx, read.path)
 		case read.log:

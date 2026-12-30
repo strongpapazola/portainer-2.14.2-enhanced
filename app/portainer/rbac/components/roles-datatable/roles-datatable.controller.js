@@ -10,6 +10,6 @@ export default class RolesDatatableController {
   }
 
   isDefaultItem(item) {
-    return item.ID === RoleTypes.STANDARD;
+    return item.Id === RoleTypes.STANDARD;
   }
 }

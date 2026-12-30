@@ -18,6 +18,7 @@ import (
 	"github.com/portainer/portainer/api/demo"
 	"github.com/portainer/portainer/api/docker"
 	"github.com/portainer/portainer/api/http/handler"
+	"github.com/portainer/portainer/api/http/handler/audit"
 	"github.com/portainer/portainer/api/http/handler/auth"
 	"github.com/portainer/portainer/api/http/handler/backup"
 	"github.com/portainer/portainer/api/http/handler/customtemplates"
@@ -121,6 +122,7 @@ func (server *Server) Start() error {
 	authHandler.ProxyManager = server.ProxyManager
 	authHandler.KubernetesTokenCacheManager = kubernetesTokenCacheManager
 	authHandler.OAuthService = server.OAuthService
+	auditHandler := audit.NewHandler(requestBouncer, server.DataStore)
 
 	adminMonitor := adminmonitor.New(5*time.Minute, server.DataStore, server.ShutdownCtx)
 	adminMonitor.Start()
@@ -275,6 +277,7 @@ func (server *Server) Start() error {
 	server.Handler = &handler.Handler{
 		RoleHandler:            roleHandler,
 		AuthHandler:            authHandler,
+		AuditHandler:           auditHandler,
 		BackupHandler:          backupHandler,
 		CustomTemplatesHandler: customTemplatesHandler,
 		EdgeGroupsHandler:      edgeGroupsHandler,
@@ -312,7 +315,9 @@ func (server *Server) Start() error {
 
 	endpointProxyHandler.PageAPI = server.Handler
 
-	handler := adminMonitor.WithRedirect(offlineGate.WaitingMiddleware(time.Minute, server.Handler))
+	go security.PruneAuditLogs(server.ShutdownCtx, server.DataStore.AuditLog())
+	audited := security.AuditRequests(server.Handler, server.DataStore.AuditLog())
+	handler := adminMonitor.WithRedirect(offlineGate.WaitingMiddleware(time.Minute, audited))
 	if server.HTTPEnabled {
 		go func() {
 			log.Printf("[INFO] [http,server] [message: starting HTTP server on port %s]", server.BindAddress)

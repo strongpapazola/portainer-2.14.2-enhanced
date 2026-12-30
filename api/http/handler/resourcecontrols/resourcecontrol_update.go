@@ -10,6 +10,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/internal/authorization"
 )
 
 type resourceControlUpdatePayload struct {
@@ -73,6 +74,24 @@ func (handler *Handler) resourceControlUpdate(w http.ResponseWriter, r *http.Req
 	securityContext, err := security.RetrieveRestrictedRequestContext(r)
 	if err != nil {
 		return &httperror.HandlerError{http.StatusInternalServerError, "Unable to retrieve info from request context", err}
+	}
+
+	// Legacy Docker resource controls carry no trustworthy environment ID.
+	// A grant elsewhere must not authorize changing a restricted resource's ACL.
+	if !securityContext.IsAdmin {
+		service := authorization.NewService(handler.DataStore)
+		permissions, err := service.EndpointPermissions(&portainer.User{ID: securityContext.UserID, Role: portainer.StandardUserRole})
+		if err != nil {
+			return &httperror.HandlerError{http.StatusInternalServerError, "Cannot resolve environment permissions", err}
+		}
+		if len(permissions) == 0 {
+			return &httperror.HandlerError{http.StatusForbidden, "No environment access", httperrors.ErrResourceAccessDenied}
+		}
+		for _, ops := range permissions {
+			if !ops[portainer.OperationPortainerResourceControlUpdate] {
+				return &httperror.HandlerError{http.StatusForbidden, "An administrator must change unscoped resource access", httperrors.ErrResourceAccessDenied}
+			}
+		}
 	}
 
 	if !security.AuthorizedResourceControlAccess(resourceControl, securityContext) {

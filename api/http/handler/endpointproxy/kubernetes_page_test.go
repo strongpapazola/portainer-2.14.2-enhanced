@@ -13,7 +13,10 @@ import (
 	"testing"
 
 	portainer "github.com/portainer/portainer/api"
+	"github.com/portainer/portainer/api/datastore"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/internal/authorization"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPageValidatesRouteParameters(t *testing.T) {
@@ -165,5 +168,22 @@ func TestPageRejectsHiddenNamespaceAndHonorsBudget(t *testing.T) {
 	cancel()
 	if parallelOverviewQueries(ctx, 0, func(context.Context, int) error { return nil }) == nil {
 		t.Fatal("ignored cancellation")
+	}
+}
+
+func TestPageRespectsRestrictedReads(t *testing.T) {
+	_, store, cleanup := datastore.MustNewTestStore(true, false)
+	defer cleanup()
+	b := security.NewRequestBouncer(store, nil, nil)
+	ep := &portainer.Endpoint{ID: 29, GroupID: 1, UserAccessPolicies: portainer.UserAccessPolicies{7: {RoleID: authorization.ReadOnly}}}
+	p := testPage(t, url.Values{})
+	require.NoError(t, b.AuthorizedEndpointOperation(p.request, ep))
+	p.logs("team", "test", "web")
+	p.kube(core + "/namespaces/team/secrets/private")
+	require.NoError(t, p.run(p.request.Context()))
+	require.Len(t, p.Responses, 2)
+	for _, res := range p.Responses {
+		require.Equal(t, 403, res.Status)
+		require.Nil(t, res.Text)
 	}
 }

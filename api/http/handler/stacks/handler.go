@@ -119,9 +119,11 @@ func (handler *Handler) userIsAdmin(userID portainer.UserID) (bool, error) {
 }
 
 func (handler *Handler) userIsAdminOrEndpointAdmin(user *portainer.User, endpointID portainer.EndpointID) (bool, error) {
-	isAdmin := user.Role == portainer.AdministratorRole
-
-	return isAdmin, nil
+	if user.Role == portainer.AdministratorRole {
+		return true, nil
+	}
+	role, err := authorization.NewService(handler.DataStore).RoleForUser(user.ID, endpointID)
+	return role == authorization.EnvironmentAdmin, err
 }
 
 func (handler *Handler) userCanCreateStack(securityContext *security.RestrictedRequestContext, endpointID portainer.EndpointID) (bool, error) {

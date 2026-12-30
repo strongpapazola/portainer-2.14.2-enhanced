@@ -32,7 +32,7 @@ class PorAccessManagementController {
     const entity = this.accessControlledEntity;
     const oldUserAccessPolicies = entity.UserAccessPolicies;
     const oldTeamAccessPolicies = entity.TeamAccessPolicies;
-    const selectedRoleId = this.formValues.selectedRole.Id;
+    const selectedRoleId = this.entityType === 'registry' ? 0 : this.formValues.selectedRole.Id;
     const selectedUserAccesses = _.filter(this.formValues.multiselectOutput, (access) => access.Type === 'user');
     const selectedTeamAccesses = _.filter(this.formValues.multiselectOutput, (access) => access.Type === 'team');
 
@@ -59,7 +59,7 @@ class PorAccessManagementController {
       return false;
     }
 
-    return role.ID !== RoleTypes.STANDARD;
+    return role.Id !== RoleTypes.STANDARD;
   }
 
   roleLabel(role) {
@@ -83,10 +83,10 @@ class PorAccessManagementController {
       const entity = this.accessControlledEntity;
       const parent = this.inheritFrom;
 
-      const roles = await this.RoleService.roles();
+      const roles = this.entityType === 'registry' ? [{ Id: 0 }] : await this.RoleService.roles();
       this.roles = _.orderBy(roles, 'Priority', 'asc');
       this.formValues = {
-        selectedRole: this.roles.find((role) => !this.isRoleLimitedToBE(role)),
+        selectedRole: this.roles.find((role) => role.Id === RoleTypes.STANDARD),
       };
 
       const data = await this.AccessService.accesses(entity, parent, this.roles);

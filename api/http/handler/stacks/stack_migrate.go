@@ -107,8 +107,8 @@ func (handler *Handler) stackMigrate(w http.ResponseWriter, r *http.Request) *ht
 	if err != nil {
 		return &httperror.HandlerError{StatusCode: http.StatusBadRequest, Message: "Invalid query parameter: endpointId", Err: err}
 	}
-	if endpointID != int(stack.EndpointID) {
-		stack.EndpointID = portainer.EndpointID(endpointID)
+	if endpointID != 0 && endpointID != int(stack.EndpointID) {
+		return &httperror.HandlerError{http.StatusBadRequest, "Source environment does not match stack", httperrors.ErrUnauthorized}
 	}
 
 	targetEndpoint, err := handler.DataStore.Endpoint().Endpoint(portainer.EndpointID(payload.EndpointID))
@@ -118,6 +118,9 @@ func (handler *Handler) stackMigrate(w http.ResponseWriter, r *http.Request) *ht
 		return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to find an endpoint with the specified identifier inside the database", Err: err}
 	}
 
+	if err := handler.requestBouncer.AuthorizedEndpointOperation(r, targetEndpoint); err != nil {
+		return &httperror.HandlerError{http.StatusForbidden, "Permission denied to access target environment", err}
+	}
 	stack.EndpointID = portainer.EndpointID(payload.EndpointID)
 	if payload.SwarmID != "" {
 		stack.SwarmID = payload.SwarmID

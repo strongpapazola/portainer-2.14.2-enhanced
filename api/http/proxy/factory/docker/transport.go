@@ -492,7 +492,7 @@ func (transport *Transport) restrictedResourceOperation(request *http.Request, r
 		return nil, err
 	}
 
-	if tokenData.Role != portainer.AdministratorRole {
+	if tokenData.Role != portainer.AdministratorRole && security.EnvironmentRole(request.Context(),transport.endpoint.ID)!=authorization.EnvironmentAdmin {
 		if volumeBrowseRestrictionCheck {
 			securitySettings, err := transport.fetchEndpointSecuritySettings()
 			if err != nil {
@@ -750,7 +750,7 @@ func (transport *Transport) createOperationContext(request *http.Request) (*rest
 		resourceControls: resourceControls,
 	}
 
-	if tokenData.Role != portainer.AdministratorRole {
+	if tokenData.Role != portainer.AdministratorRole && security.EnvironmentRole(request.Context(),transport.endpoint.ID)!=authorization.EnvironmentAdmin {
 		operationContext.isAdmin = false
 
 		teamMemberships, err := transport.dataStore.TeamMembership().TeamMembershipsByUserID(tokenData.ID)

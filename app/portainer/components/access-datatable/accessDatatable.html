@@ -10,6 +10,9 @@
         <button type="button" class="btn btn-sm btn-danger" ng-disabled="$ctrl.state.selectedItemCount === 0" ng-click="$ctrl.removeAction($ctrl.state.selectedItems)">
           <i class="fa fa-trash-alt space-right" aria-hidden="true"></i>Remove
         </button>
+        <button type="button" class="btn btn-sm btn-primary" ng-if="$ctrl.showRoles" ng-disabled="!($ctrl.dataset | filter:{Updated:true}).length" ng-click="$ctrl.updateAction()">
+          Save role changes
+        </button>
       </div>
       <div class="searchBar">
         <i class="fa fa-search searchIcon" aria-hidden="true"></i>
@@ -44,6 +47,7 @@
                   <i class="fa fa-sort-alpha-up" aria-hidden="true" ng-if="$ctrl.state.orderBy === 'Type' && $ctrl.state.reverseOrder"></i>
                 </a>
               </th>
+              <th ng-if="$ctrl.showRoles">Role</th>
             </tr>
           </thead>
           <tbody>
@@ -61,6 +65,11 @@
                 <span ng-if="$ctrl.inheritFrom && item.Override" class="text-muted small" style="margin-left: 2px"><code style="font-size: 85% !important">override</code></span>
               </td>
               <td>{{ item.Type }}</td>
+              <td ng-if="$ctrl.showRoles">
+                <span ng-if="item.Inherited">{{ item.Role.Name }}</span>
+                <select ng-if="!item.Inherited" aria-label="Role for {{ item.Name }}" class="form-control input-sm" ng-model="item.Role"
+                  ng-options="role as role.Name for role in $ctrl.roles track by role.Id" ng-change="item.Updated = true"></select>
+              </td>
             </tr>
             <tr ng-if="!$ctrl.dataset">
               <td colspan="4" class="text-center text-muted">Loading...</td>

@@ -10,6 +10,7 @@ import (
 	"github.com/portainer/libhttp/response"
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/internal/authorization"
 	"github.com/portainer/portainer/api/internal/stackutils"
 )
 
@@ -86,5 +87,8 @@ func (handler *Handler) stackInspect(w http.ResponseWriter, r *http.Request) *ht
 		stack.GitConfig.Authentication.Password = ""
 	}
 
+	if !securityContext.IsAdmin && authorization.Restricted(security.EnvironmentRole(r.Context(), stack.EndpointID)) {
+		redactRestrictedStack(stack)
+	}
 	return response.JSON(w, stack)
 }

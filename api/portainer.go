@@ -767,6 +767,22 @@ type (
 	// APIKeyID represents an API key identifier
 	APIKeyID int
 
+	// AuditLog records a security-relevant request without storing credentials or request bodies.
+	AuditLog struct {
+		ID         int        `json:"id"`
+		Timestamp  int64      `json:"timestamp"`
+		UserID     UserID     `json:"userId,omitempty"`
+		Username   string     `json:"username,omitempty"`
+		Action     string     `json:"action"`
+		Context    string     `json:"context,omitempty"`
+		EndpointID EndpointID `json:"endpointId,omitempty"`
+		Method     string     `json:"method"`
+		Path       string     `json:"path"`
+		Status     int        `json:"status"`
+		Success    bool       `json:"success"`
+		RemoteAddr string     `json:"remoteAddr,omitempty"`
+	}
+
 	// APIKey represents an API key
 	APIKey struct {
 		ID          APIKeyID `json:"id" example:"1"`

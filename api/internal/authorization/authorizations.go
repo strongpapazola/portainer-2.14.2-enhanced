@@ -453,7 +453,7 @@ func (service *Service) updateUserAuthorizations(userID portainer.UserID) error 
 		return err
 	}
 
-	endpointAuthorizations, err := service.getAuthorizations(user)
+	endpointAuthorizations, err := service.EndpointPermissions(user)
 	if err != nil {
 		return err
 	}
@@ -463,7 +463,7 @@ func (service *Service) updateUserAuthorizations(userID portainer.UserID) error 
 	return service.dataStore.User().UpdateUser(userID, user)
 }
 
-func (service *Service) getAuthorizations(user *portainer.User) (portainer.EndpointAuthorizations, error) {
+func (service *Service) EndpointPermissions(user *portainer.User) (portainer.EndpointAuthorizations, error) {
 	endpointAuthorizations := portainer.EndpointAuthorizations{}
 	if user.Role == portainer.AdministratorRole {
 		return endpointAuthorizations, nil
@@ -484,124 +484,21 @@ func (service *Service) getAuthorizations(user *portainer.User) (portainer.Endpo
 		return endpointAuthorizations, err
 	}
 
-	roles, err := service.dataStore.Role().Roles()
-	if err != nil {
-		return endpointAuthorizations, err
+	groups := make(map[portainer.EndpointGroupID]*portainer.EndpointGroup)
+	for i := range endpointGroups {
+		groups[endpointGroups[i].ID] = &endpointGroups[i]
 	}
-
-	endpointAuthorizations = getUserEndpointAuthorizations(user, endpoints, endpointGroups, roles, userMemberships)
-
-	return endpointAuthorizations, nil
-}
-
-func getUserEndpointAuthorizations(user *portainer.User, endpoints []portainer.Endpoint, endpointGroups []portainer.EndpointGroup, roles []portainer.Role, userMemberships []portainer.TeamMembership) portainer.EndpointAuthorizations {
-	endpointAuthorizations := make(portainer.EndpointAuthorizations)
-
-	groupUserAccessPolicies := map[portainer.EndpointGroupID]portainer.UserAccessPolicies{}
-	groupTeamAccessPolicies := map[portainer.EndpointGroupID]portainer.TeamAccessPolicies{}
-	for _, endpointGroup := range endpointGroups {
-		groupUserAccessPolicies[endpointGroup.ID] = endpointGroup.UserAccessPolicies
-		groupTeamAccessPolicies[endpointGroup.ID] = endpointGroup.TeamAccessPolicies
-	}
-
-	for _, endpoint := range endpoints {
-		authorizations := getAuthorizationsFromUserEndpointPolicy(user, &endpoint, roles)
-		if len(authorizations) > 0 {
-			endpointAuthorizations[endpoint.ID] = authorizations
-			continue
-		}
-
-		authorizations = getAuthorizationsFromUserEndpointGroupPolicy(user, &endpoint, roles, groupUserAccessPolicies)
-		if len(authorizations) > 0 {
-			endpointAuthorizations[endpoint.ID] = authorizations
-			continue
-		}
-
-		authorizations = getAuthorizationsFromTeamEndpointPolicies(userMemberships, &endpoint, roles)
-		if len(authorizations) > 0 {
-			endpointAuthorizations[endpoint.ID] = authorizations
-			continue
-		}
-
-		authorizations = getAuthorizationsFromTeamEndpointGroupPolicies(userMemberships, &endpoint, roles, groupTeamAccessPolicies)
-		if len(authorizations) > 0 {
-			endpointAuthorizations[endpoint.ID] = authorizations
-		}
-	}
-
-	return endpointAuthorizations
-}
-
-func getAuthorizationsFromUserEndpointPolicy(user *portainer.User, endpoint *portainer.Endpoint, roles []portainer.Role) portainer.Authorizations {
-	policyRoles := make([]portainer.RoleID, 0)
-
-	policy, ok := endpoint.UserAccessPolicies[user.ID]
-	if ok {
-		policyRoles = append(policyRoles, policy.RoleID)
-	}
-
-	return getAuthorizationsFromRoles(policyRoles, roles)
-}
-
-func getAuthorizationsFromUserEndpointGroupPolicy(user *portainer.User, endpoint *portainer.Endpoint, roles []portainer.Role, groupAccessPolicies map[portainer.EndpointGroupID]portainer.UserAccessPolicies) portainer.Authorizations {
-	policyRoles := make([]portainer.RoleID, 0)
-
-	policy, ok := groupAccessPolicies[endpoint.GroupID][user.ID]
-	if ok {
-		policyRoles = append(policyRoles, policy.RoleID)
-	}
-
-	return getAuthorizationsFromRoles(policyRoles, roles)
-}
-
-func getAuthorizationsFromTeamEndpointPolicies(memberships []portainer.TeamMembership, endpoint *portainer.Endpoint, roles []portainer.Role) portainer.Authorizations {
-	policyRoles := make([]portainer.RoleID, 0)
-
-	for _, membership := range memberships {
-		policy, ok := endpoint.TeamAccessPolicies[membership.TeamID]
-		if ok {
-			policyRoles = append(policyRoles, policy.RoleID)
-		}
-	}
-
-	return getAuthorizationsFromRoles(policyRoles, roles)
-}
-
-func getAuthorizationsFromTeamEndpointGroupPolicies(memberships []portainer.TeamMembership, endpoint *portainer.Endpoint, roles []portainer.Role, groupAccessPolicies map[portainer.EndpointGroupID]portainer.TeamAccessPolicies) portainer.Authorizations {
-	policyRoles := make([]portainer.RoleID, 0)
-
-	for _, membership := range memberships {
-		policy, ok := groupAccessPolicies[endpoint.GroupID][membership.TeamID]
-		if ok {
-			policyRoles = append(policyRoles, policy.RoleID)
-		}
-	}
-
-	return getAuthorizationsFromRoles(policyRoles, roles)
-}
-
-func getAuthorizationsFromRoles(roleIdentifiers []portainer.RoleID, roles []portainer.Role) portainer.Authorizations {
-	var associatedRoles []portainer.Role
-
-	for _, id := range roleIdentifiers {
+	roles := Roles()
+	for i := range endpoints {
+		ep := &endpoints[i]
+		id := EffectiveRole(ep, groups[ep.GroupID], user.ID, userMemberships)
 		for _, role := range roles {
 			if role.ID == id {
-				associatedRoles = append(associatedRoles, role)
-				break
+				endpointAuthorizations[ep.ID] = role.Authorizations
 			}
 		}
 	}
-
-	var authorizations portainer.Authorizations
-	highestPriority := 0
-	for _, role := range associatedRoles {
-		if role.Priority > highestPriority {
-			highestPriority = role.Priority
-			authorizations = role.Authorizations
-		}
-	}
-
-	return authorizations
+	return endpointAuthorizations, nil
 }
 
 func (service *Service) UserIsAdminOrAuthorized(userID portainer.UserID, endpointID portainer.EndpointID, authorizations []portainer.Authorization) (bool, error) {
@@ -613,10 +510,17 @@ func (service *Service) UserIsAdminOrAuthorized(userID portainer.UserID, endpoin
 		return true, nil
 	}
 
-	for _, authorization := range authorizations {
-		_, authorized := user.EndpointAuthorizations[endpointID][authorization]
-		if authorized {
-			return true, nil
+	id, err := service.RoleForUser(userID, endpointID)
+	if err != nil {
+		return false, err
+	}
+	for _, role := range Roles() {
+		if role.ID == id {
+			for _, op := range authorizations {
+				if role.Authorizations[op] {
+					return true, nil
+				}
+			}
 		}
 	}
 	return false, nil

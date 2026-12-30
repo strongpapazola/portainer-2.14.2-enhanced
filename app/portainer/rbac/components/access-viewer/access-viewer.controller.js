@@ -69,7 +69,7 @@ export default class AccessViewerController {
 
   getRoleFromUserEndpointGroupPolicy(user, endpoint) {
     const policyRoles = [];
-    const policy = this.groupUserAccessPolicies[endpoint.GroupId][user.Id];
+    const policy = (this.groupUserAccessPolicies[endpoint.GroupId] || {})[user.Id];
     if (policy) {
       const accessPolicy = new AccessViewerPolicyModel(policy, endpoint, this.roles, this.groups[endpoint.GroupId], null);
       policyRoles.push(accessPolicy);
@@ -92,7 +92,7 @@ export default class AccessViewerController {
   getRoleFromTeamEndpointGroupPolicies(memberships, endpoint) {
     const policyRoles = [];
     for (const membership of memberships) {
-      const policy = this.groupTeamAccessPolicies[endpoint.GroupId][membership.TeamId];
+      const policy = (this.groupTeamAccessPolicies[endpoint.GroupId] || {})[membership.TeamId];
       if (policy) {
         const accessPolicy = new AccessViewerPolicyModel(policy, endpoint, this.roles, this.groups[endpoint.GroupId], this.teams[membership.TeamId]);
         policyRoles.push(accessPolicy);
@@ -137,7 +137,7 @@ export default class AccessViewerController {
       }
 
       this.isAdmin = this.Authentication.isAdmin();
-      this.allUsers = await this.UserService.users();
+      this.allUsers = await this.UserService.users(false);
       this.endpoints = _.keyBy((await this.EndpointService.endpoints()).value, 'Id');
       const groups = await this.GroupService.groups();
       this.groupUserAccessPolicies = {};

@@ -36,6 +36,7 @@ type (
 		Registry() RegistryService
 		ResourceControl() ResourceControlService
 		Role() RoleService
+		AuditLog() AuditLogService
 		APIKeyRepository() APIKeyRepository
 		Settings() SettingsService
 		SSLSettings() SSLSettingsService
@@ -181,6 +182,13 @@ type (
 		Create(role *portainer.Role) error
 		UpdateRole(ID portainer.RoleID, role *portainer.Role) error
 		BucketName() string
+	}
+
+	// AuditLogService persists bounded security audit records.
+	AuditLogService interface {
+		AuditLogs() ([]portainer.AuditLog, error)
+		Create(log *portainer.AuditLog) error
+		DeleteBefore(timestamp int64) error
 	}
 
 	// APIKeyRepositoryService

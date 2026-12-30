@@ -15,6 +15,7 @@ type (
 const (
 	contextAuthenticationKey contextKey = iota
 	contextRestrictedRequest
+	contextEnvironmentGrant
 )
 
 // StoreTokenData stores a TokenData object inside the request context and returns the enhanced context.

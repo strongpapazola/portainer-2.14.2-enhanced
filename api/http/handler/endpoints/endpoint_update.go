@@ -10,6 +10,7 @@ import (
 	"github.com/portainer/libhttp/response"
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/client"
+	"github.com/portainer/portainer/api/internal/authorization"
 	"github.com/portainer/portainer/api/internal/edge"
 	"github.com/portainer/portainer/api/internal/tag"
 )
@@ -49,7 +50,7 @@ type endpointUpdatePayload struct {
 }
 
 func (payload *endpointUpdatePayload) Validate(r *http.Request) error {
-	return nil
+	return authorization.ValidateRoles(payload.UserAccessPolicies, payload.TeamAccessPolicies)
 }
 
 // @id EndpointUpdate

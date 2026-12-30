@@ -9,6 +9,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/internal/authorization"
 )
 
 // @id UserInspect
@@ -49,6 +50,10 @@ func (handler *Handler) userInspect(w http.ResponseWriter, r *http.Request) *htt
 		return &httperror.HandlerError{http.StatusInternalServerError, "Unable to find a user with the specified identifier inside the database", err}
 	}
 
+	user.EndpointAuthorizations, err = authorization.NewService(handler.DataStore).EndpointPermissions(user)
+	if err != nil {
+		return &httperror.HandlerError{http.StatusInternalServerError, "Unable to resolve environment permissions", err}
+	}
 	hideFields(user)
 	return response.JSON(w, user)
 }

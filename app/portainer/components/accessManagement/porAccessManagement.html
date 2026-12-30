@@ -8,7 +8,7 @@
             <span class="col-sm-12 small text-warning">
               <p>
                 <i class="fa fa-exclamation-circle orange-icon" aria-hidden="true" style="margin-right: 2px"></i>
-                Adding user access will require the affected user(s) to logout and login for the changes to be taken into account.
+                Role changes apply to the next request. User grants take precedence over team grants. Environment grants override group grants for the same type of assignment.
               </p>
             </span>
           </div>
@@ -25,8 +25,8 @@
                   ng-options="role as ctrl.roleLabel(role) disable when ctrl.isRoleLimitedToBE(role) for role in ctrl.roles"
                 >
                 </select>
-                <be-feature-indicator feature="ctrl.limitedFeature" class="space-left"></be-feature-indicator>
               </div>
+              <p class="help-block">{{ ctrl.formValues.selectedRole.Description }}</p>
             </div>
           </div>
 

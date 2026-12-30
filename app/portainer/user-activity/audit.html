@@ -1,0 +1,84 @@
+<rd-header>
+  <rd-header-title title-text="{{ $ctrl.title }}">
+    <a role="button" aria-label="Refresh" ng-click="$ctrl.load()"><i class="fa fa-sync" aria-hidden="true"></i></a>
+  </rd-header-title>
+  <rd-header-content>User activity</rd-header-content>
+</rd-header>
+<div class="row">
+  <div class="col-sm-12">
+    <rd-widget>
+      <rd-widget-body>
+        <form class="form-inline" name="filters">
+          <div class="form-group">
+            <label for="audit-from">From</label>
+            <input id="audit-from" class="form-control" type="date" min="{{$ctrl.earliest}}" max="{{$ctrl.today}}" ng-model="$ctrl.from" ng-change="$ctrl.load()" />
+          </div>
+          <div class="form-group">
+            <label for="audit-to">To</label>
+            <input id="audit-to" class="form-control" type="date" min="{{$ctrl.earliest}}" max="{{$ctrl.today}}" ng-model="$ctrl.to" ng-change="$ctrl.load()" />
+          </div>
+          <div class="form-group">
+            <label for="audit-result">Result</label>
+            <select id="audit-result" class="form-control" ng-model="$ctrl.result" ng-change="$ctrl.load()">
+              <option value="">All results</option>
+              <option value="success">Success</option>
+              <option value="failure">Failure</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" ng-disabled="filters.$invalid || $ctrl.loading || $ctrl.exporting || !$ctrl.total" ng-click="$ctrl.exportCSV()">
+            <i class="fa fa-download space-right" aria-hidden="true"></i>Export as CSV
+          </button>
+        </form>
+        <p class="help-block small">The most recent 10,000 events across both logs are kept for up to 7 days. Times are local. CSV timestamps use UTC.</p>
+      </rd-widget-body>
+    </rd-widget>
+    <div class="datatable">
+      <rd-widget>
+        <rd-widget-body classes="no-padding">
+          <div class="toolBar"><div class="toolBarTitle"><i class="fa fa-history space-right" aria-hidden="true"></i>{{ $ctrl.title }}</div></div>
+          <div class="searchBar">
+            <i class="fa fa-search searchIcon" aria-hidden="true"></i>
+            <input type="search" class="searchInput" aria-label="Search audit events" placeholder="Search user, IP, action or HTTP status..." ng-model="$ctrl.keyword"
+              ng-change="$ctrl.load()" ng-model-options="{ debounce: 300 }" />
+          </div>
+          <div class="table-responsive">
+            <table class="table table-hover">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>User</th>
+                  <th>Remote IP</th>
+                  <th>{{ $ctrl.auth ? 'Authentication' : 'Environment ID' }}</th>
+                  <th>Action</th>
+                  <th>Result</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr ng-repeat="event in $ctrl.events track by event.id" ng-if="!$ctrl.loading">
+                  <td class="whitespace-nowrap">{{ event.timestamp * 1000 | date:'yyyy-MM-dd HH:mm:ss' }}</td>
+                  <td>{{ event.username || 'Unknown' }}</td>
+                  <td>{{ event.remoteAddr || '-' }}</td>
+                  <td>{{ ($ctrl.auth ? event.context : event.endpointId) || '-' }}</td>
+                  <td class="break-all">{{ $ctrl.auth ? event.action : event.method + ' ' + event.path }}</td>
+                  <td><span class="label" ng-class="event.success ? 'label-success' : 'label-danger'">{{ event.status }} {{ event.success ? 'Success' : 'Failure' }}</span></td>
+                </tr>
+                <tr ng-if="$ctrl.loading || !$ctrl.events.length">
+                  <td colspan="6" class="text-center text-muted">{{ $ctrl.loading ? 'Loading...' : $ctrl.failed ? 'Unable to load events.' : 'No matching events.' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="footer">
+            <div class="infoBar">{{ $ctrl.total }} events</div>
+            <div class="paginationControls">
+              <select aria-label="Events per page" class="form-control input-sm" ng-model="$ctrl.limit" ng-options="n for n in [10, 25, 50, 100]" ng-change="$ctrl.load()"></select>
+              <button type="button" class="btn btn-default btn-sm" ng-click="$ctrl.load($ctrl.page - 1)" ng-disabled="$ctrl.loading || $ctrl.page === 1">Previous</button>
+              <span>Page {{ $ctrl.page }}</span>
+              <button type="button" class="btn btn-default btn-sm" ng-click="$ctrl.load($ctrl.page + 1)" ng-disabled="$ctrl.loading || $ctrl.page * $ctrl.limit >= $ctrl.total">Next</button>
+            </div>
+          </div>
+        </rd-widget-body>
+      </rd-widget>
+    </div>
+  </div>
+</div>

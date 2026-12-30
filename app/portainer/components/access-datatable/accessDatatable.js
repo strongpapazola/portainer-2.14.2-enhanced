@@ -6,6 +6,7 @@ angular.module('portainer.app').component('accessDatatable', {
     titleIcon: '@',
     dataset: '<',
     roles: '<',
+    showRoles: '<',
     tableKey: '@',
     orderBy: '@',
     removeAction: '<',

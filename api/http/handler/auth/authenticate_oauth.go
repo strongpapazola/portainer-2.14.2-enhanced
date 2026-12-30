@@ -10,6 +10,7 @@ import (
 	"github.com/portainer/libhttp/request"
 	portainer "github.com/portainer/portainer/api"
 	httperrors "github.com/portainer/portainer/api/http/errors"
+	"github.com/portainer/portainer/api/http/security"
 )
 
 type oauthPayload struct {
@@ -54,6 +55,7 @@ func (handler *Handler) authenticateOAuth(code string, settings *portainer.OAuth
 // @failure 500 "Server error"
 // @router /auth/oauth/validate [post]
 func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
+	security.AuditIdentity(r, 0, "", "OAuth")
 	var payload oauthPayload
 	err := request.DecodeAndValidateJSONPayload(r, &payload)
 	if err != nil {
@@ -110,5 +112,6 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 
 	}
 
+	security.AuditIdentity(r, user.ID, user.Username, "OAuth")
 	return handler.writeToken(w, user, false)
 }

@@ -84,17 +84,26 @@ func (handler *Handler) stackList(w http.ResponseWriter, r *http.Request) *httpe
 			return &httperror.HandlerError{http.StatusInternalServerError, "Unable to retrieve environment groups", err}
 		}
 
-		allowedEndpoints := make(map[portainer.EndpointID]bool)
-		for _, endpoint := range security.FilterEndpoints(endpoints, groups, securityContext) {
-			allowedEndpoints[endpoint.ID] = true
+		groupByID := make(map[portainer.EndpointGroupID]*portainer.EndpointGroup)
+		for i := range groups {
+			groupByID[groups[i].ID] = &groups[i]
+		}
+		roles := make(map[portainer.EndpointID]portainer.RoleID)
+		for i := range endpoints {
+			ep := &endpoints[i]
+			roles[ep.ID] = authorization.EffectiveRole(ep, groupByID[ep.GroupID], user.ID, securityContext.UserMemberships)
 		}
 		visible := make([]portainer.Stack, 0, len(stacks))
 		for _, stack := range stacks {
-			if allowedEndpoints[stack.EndpointID] {
+			role := roles[stack.EndpointID]
+			if role == authorization.EnvironmentAdmin || (role != 0 && stack.ResourceControl != nil && authorization.UserCanAccessResource(user.ID, userTeamIDs, stack.ResourceControl)) {
+				if authorization.Restricted(role) {
+					redactRestrictedStack(&stack)
+				}
 				visible = append(visible, stack)
 			}
 		}
-		stacks = authorization.FilterAuthorizedStacks(visible, user, userTeamIDs)
+		stacks = visible
 	}
 
 	for _, stack := range stacks {
@@ -140,4 +149,12 @@ func isOrphanedStack(stack portainer.Stack, endpoints []portainer.Endpoint) bool
 	}
 
 	return true
+}
+
+// A webhook URL is a deployment credential, including for users with no write grant.
+func redactRestrictedStack(stack *portainer.Stack) {
+	stack.Env = nil
+	if stack.AutoUpdate != nil {
+		stack.AutoUpdate.Webhook = ""
+	}
 }
