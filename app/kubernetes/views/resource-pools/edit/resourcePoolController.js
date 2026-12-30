@@ -19,7 +19,7 @@ import KubernetesFormValidationHelper from 'Kubernetes/helpers/formValidationHel
 import { KubernetesIngressClassTypes } from 'Kubernetes/ingress/constants';
 import KubernetesResourceQuotaConverter from 'Kubernetes/converters/resourceQuota';
 import KubernetesNamespaceHelper from 'Kubernetes/helpers/namespaceHelper';
-import { FeatureId } from '@/portainer/feature-flags/enums';
+import { additionalQuotaReduced, storageQuotaRows, validResourceQuota } from 'Kubernetes/helpers/resourceQuotaHelper';
 
 class KubernetesResourcePoolController {
   /* #region  CONSTRUCTOR */
@@ -66,13 +66,8 @@ class KubernetesResourcePoolController {
     this.IngressClassTypes = KubernetesIngressClassTypes;
     this.ResourceQuotaDefaults = KubernetesResourceQuotaDefaults;
 
-    this.LBQuotaFeatureId = FeatureId.K8S_RESOURCE_POOL_LB_QUOTA;
-    this.StorageQuotaFeatureId = FeatureId.K8S_RESOURCE_POOL_STORAGE_QUOTA;
-
     this.updateResourcePoolAsync = this.updateResourcePoolAsync.bind(this);
     this.getEvents = this.getEvents.bind(this);
-    this.onToggleLoadBalancersQuota = this.onToggleLoadBalancersQuota.bind(this);
-    this.onToggleStorageQuota = this.onToggleStorageQuota.bind(this);
   }
   /* #endregion */
 
@@ -100,18 +95,6 @@ class KubernetesResourcePoolController {
     this.onChangeIngressHostname();
   }
   /* #endregion */
-
-  onToggleLoadBalancersQuota(checked) {
-    return this.$scope.$evalAsync(() => {
-      this.formValues.UseLoadBalancersQuota = checked;
-    });
-  }
-
-  onToggleStorageQuota(storageClassName, enabled) {
-    this.$scope.$evalAsync(() => {
-      this.formValues.StorageClasses = this.formValues.StorageClasses.map((sClass) => (sClass.Name !== storageClassName ? sClass : { ...sClass, Selected: enabled }));
-    });
-  }
 
   /* #region  INGRESS MANAGEMENT */
   onChangeIngressHostname() {
@@ -167,18 +150,11 @@ class KubernetesResourcePoolController {
   }
 
   isUpdateButtonDisabled() {
-    return this.state.actionInProgress || (this.formValues.HasQuota && !this.isQuotaValid()) || this.state.duplicates.ingressHosts.hasRefs;
+    return !this.isAdmin || this.state.actionInProgress || !this.isQuotaValid() || this.state.duplicates.ingressHosts.hasRefs;
   }
 
   isQuotaValid() {
-    if (
-      this.state.sliderMaxCpu < this.formValues.CpuLimit ||
-      this.state.sliderMaxMemory < this.formValues.MemoryLimit ||
-      (this.formValues.CpuLimit === 0 && this.formValues.MemoryLimit === 0)
-    ) {
-      return false;
-    }
-    return true;
+    return validResourceQuota(this.formValues, this.state);
   }
 
   checkDefaults() {
@@ -196,6 +172,9 @@ class KubernetesResourcePoolController {
   }
 
   hasResourceQuotaBeenReduced() {
+    if (additionalQuotaReduced(this.savedFormValues, this.formValues)) {
+      return true;
+    }
     if (this.formValues.HasQuota && this.oldQuota) {
       const cpuLimit = this.formValues.CpuLimit;
       const memoryLimit = KubernetesResourceReservationHelper.bytesValue(this.formValues.MemoryLimit);
@@ -215,7 +194,7 @@ class KubernetesResourcePoolController {
       this.Notifications.success('Namespace successfully updated', this.pool.Namespace.Name);
       this.$state.reload(this.$state.current);
     } catch (err) {
-      this.Notifications.error('Failure', err, 'Unable to create namespace');
+      this.Notifications.error('Failure', err, 'Unable to update namespace');
     } finally {
       this.state.actionInProgress = false;
     }
@@ -433,10 +412,6 @@ class KubernetesResourcePoolController {
         const [nodes, pools] = await Promise.all([this.KubernetesNodeService.get(), this.KubernetesResourcePoolService.get()]);
 
         this.pool = _.find(pools, { Namespace: { Name: name } });
-        this.formValues = new KubernetesResourcePoolFormValues(KubernetesResourceQuotaDefaults);
-        this.formValues.Name = this.pool.Namespace.Name;
-        this.formValues.EndpointId = this.endpoint.Id;
-        this.formValues.IsSystem = this.pool.Namespace.IsSystem;
 
         _.forEach(nodes, (item) => {
           this.state.sliderMaxMemory += filesizeParser(item.Memory);
@@ -445,14 +420,20 @@ class KubernetesResourcePoolController {
         this.state.sliderMaxMemory = KubernetesResourceReservationHelper.megaBytesValue(this.state.sliderMaxMemory);
 
         const quota = this.pool.Quota;
+        const storageClasses = this.endpoint.Kubernetes.Configuration.StorageClasses;
         if (quota) {
           this.oldQuota = angular.copy(quota);
-          this.formValues = KubernetesResourceQuotaConverter.quotaToResourcePoolFormValues(quota);
-          this.formValues.EndpointId = this.endpoint.Id;
+          this.formValues = KubernetesResourceQuotaConverter.quotaToResourcePoolFormValues(quota, storageClasses);
 
           this.state.resourceReservation.CPU = quota.CpuLimitUsed;
           this.state.resourceReservation.Memory = KubernetesResourceReservationHelper.megaBytesValue(quota.MemoryLimitUsed);
+        } else {
+          this.formValues = new KubernetesResourcePoolFormValues(KubernetesResourceQuotaDefaults);
+          this.formValues.StorageClasses = storageQuotaRows(storageClasses);
         }
+        this.formValues.Name = this.pool.Namespace.Name;
+        this.formValues.EndpointId = this.endpoint.Id;
+        this.formValues.IsSystem = this.pool.Namespace.IsSystem;
         this.isSystem = KubernetesNamespaceHelper.isSystemNamespace(this.pool.Namespace.Name);
         this.isDefaultNamespace = KubernetesNamespaceHelper.isDefaultNamespace(this.pool.Namespace.Name);
         this.isEditable = !this.isSystem && !this.isDefaultNamespace;

@@ -56,6 +56,9 @@ func permits(role portainer.Role, id portainer.EndpointID, r *http.Request) bool
 	}
 
 	p := r.URL.Path
+	if p == "/websocket/pod" {
+		return role.Authorizations[authorization.KubernetesPodExec] && validPodConsole(r, id)
+	}
 	if strings.ContainsAny(p, "%\\") || path.Clean(p) != strings.TrimSuffix(p, "/") ||
 		r.Header.Get("Upgrade") != "" || r.Header.Get("X-HTTP-Method-Override") != "" {
 		return false
@@ -69,6 +72,9 @@ func permits(role portainer.Role, id portainer.EndpointID, r *http.Request) bool
 		}
 		if (r.Method == http.MethodPut || r.Method == http.MethodPatch) && scaleOperation.MatchString(target) {
 			return role.Authorizations[authorization.KubernetesScale]
+		}
+		if strings.HasPrefix(target, "/kubernetes/") && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			return allowsWorkloadOperation(role, target, r)
 		}
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {

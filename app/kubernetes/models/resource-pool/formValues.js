@@ -5,6 +5,9 @@ export function KubernetesResourcePoolFormValues(defaults) {
   this.MemoryLimit = defaults.MemoryLimit;
   this.CpuLimit = defaults.CpuLimit;
   this.HasQuota = false;
+  this.UseLoadBalancersQuota = false;
+  this.LoadBalancersLimit = undefined;
+  this.StorageClasses = [];
   this.IngressClasses = []; // KubernetesResourcePoolIngressClassFormValue
   this.Registries = []; // RegistryViewModel
   this.EndpointId = 0;

@@ -8,6 +8,7 @@ import (
 	httperror "github.com/portainer/libhttp/error"
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/adminmonitor"
+	operations "github.com/portainer/portainer/api/backup"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/demo"
 	"github.com/portainer/portainer/api/http/middlewares"
@@ -24,6 +25,7 @@ type Handler struct {
 	filestorePath   string
 	shutdownTrigger context.CancelFunc
 	adminMonitor    *adminmonitor.Monitor
+	s3              *s3Manager
 }
 
 // NewHandler creates an new instance of backup handler
@@ -48,28 +50,27 @@ func NewHandler(
 		adminMonitor:    adminMonitor,
 	}
 
+	if !demoService.IsDemo() {
+		uploader := &operations.S3{DataDir: filestorePath, Store: dataStore, Gate: gate}
+		h.s3 = newS3Manager(filestorePath, uploader.Configured, func(ctx context.Context) error {
+			if initialized, err := systemWasInitialized(dataStore); err != nil || !initialized {
+				return operations.ErrS3Archive
+			}
+			return uploader.Run(ctx)
+		})
+	}
+
 	demoRestrictedRouter := h.NewRoute().Subrouter()
 	demoRestrictedRouter.Use(middlewares.RestrictDemoEnv(demoService.IsDemo))
 
-	demoRestrictedRouter.Handle("/backup", bouncer.RestrictedAccess(adminAccess(httperror.LoggerHandler(h.backup)))).Methods(http.MethodPost)
+	demoRestrictedRouter.Handle("/backup", bouncer.AdminAccess(httperror.LoggerHandler(h.backup))).Methods(http.MethodPost)
+	demoRestrictedRouter.Handle("/backup/s3/settings", bouncer.AdminAccess(httperror.LoggerHandler(h.s3Status))).Methods(http.MethodGet)
+	demoRestrictedRouter.Handle("/backup/s3/settings", bouncer.AdminAccess(httperror.LoggerHandler(h.s3Settings))).Methods(http.MethodPost)
+	demoRestrictedRouter.Handle("/backup/s3/status", bouncer.AdminAccess(httperror.LoggerHandler(h.s3Status))).Methods(http.MethodGet)
+	demoRestrictedRouter.Handle("/backup/s3/execute", bouncer.AdminAccess(httperror.LoggerHandler(h.s3Execute))).Methods(http.MethodPost)
 	demoRestrictedRouter.Handle("/restore", bouncer.PublicAccess(httperror.LoggerHandler(h.restore))).Methods(http.MethodPost)
 
 	return h
-}
-
-func adminAccess(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		securityContext, err := security.RetrieveRestrictedRequestContext(r)
-		if err != nil {
-			httperror.WriteError(w, http.StatusInternalServerError, "Unable to retrieve user info from request context", err)
-		}
-
-		if !securityContext.IsAdmin {
-			httperror.WriteError(w, http.StatusUnauthorized, "User is not authorized to perform the action", nil)
-		}
-
-		next.ServeHTTP(w, r)
-	})
 }
 
 func systemWasInitialized(dataStore dataservices.DataStore) (bool, error) {

@@ -11,7 +11,7 @@ export default class OAuthSettingsController {
     Object.assign(this, { $scope });
 
     this.limitedFeature = FeatureId.HIDE_INTERNAL_AUTH;
-    this.limitedFeatureClass = 'limited-be';
+    this.teamMembershipFeature = FeatureId.TEAM_MEMBERSHIP;
 
     this.state = {
       provider: 'custom',
@@ -88,29 +88,50 @@ export default class OAuthSettingsController {
   }
 
   addTeamMembershipMapping() {
-    this.settings.TeamMemberships.OAuthClaimMappings.push({ ClaimValRegex: '', Team: this.settings.DefaultTeamID });
+    this.settings.TeamMemberships.OAuthClaimMappings.push({ ClaimValRegex: '', Team: null });
   }
 
   removeTeamMembership(index) {
     this.settings.TeamMemberships.OAuthClaimMappings.splice(index, 1);
   }
 
-  isOAuthTeamMembershipFormValid() {
-    if (this.settings.OAuthAutoMapTeamMemberships && this.settings.TeamMemberships) {
-      if (!this.settings.TeamMemberships.OAuthClaimName) {
-        return false;
-      }
-
-      const hasInvalidMapping = this.settings.TeamMemberships.OAuthClaimMappings.some((m) => !(m.ClaimValRegex && m.Team));
-      if (hasInvalidMapping) {
-        return false;
-      }
+  teamMappingError() {
+    if (!this.settings.OAuthAutoMapTeamMemberships) {
+      return '';
     }
-    return true;
+    const { OAuthClaimName: claim, OAuthClaimMappings: mappings } = this.settings.TeamMemberships;
+    if (!claim || !claim.trim() || claim === this.settings.UserIdentifier) {
+      return 'Enter a group claim name different from the user identifier.';
+    }
+    if (!this.teams.length) {
+      return 'Create a team before enabling automatic membership.';
+    }
+    if (!mappings.length || mappings.length > 100) {
+      return 'Add between 1 and 100 team mappings.';
+    }
+    if (mappings.some((m) => !m.ClaimValRegex || !m.ClaimValRegex.trim() || !this.teams.some((team) => team.Id === m.Team))) {
+      return 'Enter a group pattern and select an existing team for each mapping.';
+    }
+    if (!this.settings.UserIdentifier || !this.settings.UserIdentifier.trim()) {
+      return 'Enter a user identifier in OAuth Configuration.';
+    }
+    if (![this.settings.AccessTokenURI, this.settings.ResourceURI].every((url) => url && url.startsWith('https://'))) {
+      return 'Use HTTPS for the access token and resource URLs.';
+    }
+    return '';
   }
 
   $onInit() {
     this.isLimitedToBE = isLimitedToBE(this.limitedFeature);
+    if (!this.settings.TeamMemberships) {
+      this.settings.TeamMemberships = {};
+    }
+    if (!Array.isArray(this.settings.TeamMemberships.OAuthClaimMappings)) {
+      this.settings.TeamMemberships.OAuthClaimMappings = [];
+    }
+    if (this.settings.DefaultTeamID === 0) {
+      this.settings.DefaultTeamID = null;
+    }
 
     if (this.isLimitedToBE) {
       return;
@@ -131,18 +152,6 @@ export default class OAuthSettingsController {
           this.onMicrosoftTenantIDChange();
         }
       }
-    }
-
-    if (this.settings.DefaultTeamID === 0) {
-      this.settings.DefaultTeamID = null;
-    }
-
-    if (this.settings.TeamMemberships == null) {
-      this.settings.TeamMemberships = {};
-    }
-
-    if (this.settings.TeamMemberships.OAuthClaimMappings === null) {
-      this.settings.TeamMemberships.OAuthClaimMappings = [];
     }
   }
 }

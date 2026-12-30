@@ -11,10 +11,24 @@ import (
 	"github.com/portainer/portainer/api/http/security"
 )
 
-func hideFields(settings *portainer.Settings) {
+type settingsResponse struct {
+	portainer.Settings
+	AgentSecretConfigured bool
+}
+
+func generateSettingsResponse(settings portainer.Settings) settingsResponse {
+	agentSecretConfigured := settings.AgentSecret != ""
 	settings.LDAPSettings.Password = ""
 	settings.OAuthSettings.ClientSecret = ""
 	settings.OAuthSettings.KubeSecretKey = nil
+	settings.AgentSecret = ""
+	settings.FDOConfiguration.OwnerPassword = ""
+	settings.OpenAMTConfiguration.MPSPassword = ""
+	settings.OpenAMTConfiguration.MPSToken = ""
+	settings.OpenAMTConfiguration.CertFileContent = ""
+	settings.OpenAMTConfiguration.CertFilePassword = ""
+
+	return settingsResponse{Settings: settings, AgentSecretConfigured: agentSecretConfigured}
 }
 
 // Handler is the HTTP handler used to handle settings operations.

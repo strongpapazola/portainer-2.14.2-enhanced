@@ -317,7 +317,8 @@ func (server *Server) Start() error {
 	endpointProxyHandler.PageAPI = server.Handler
 
 	go security.PruneAuditLogs(server.ShutdownCtx, server.DataStore.AuditLog())
-	audited := security.AuditRequests(server.Handler, server.DataStore.AuditLog())
+	auditHandler.Loki = security.NewLokiAuditExporter(server.ShutdownCtx)
+	audited := security.AuditRequests(server.Handler, server.DataStore.AuditLog(), auditHandler.Loki)
 	handler := adminMonitor.WithRedirect(offlineGate.WaitingMiddleware(time.Minute, audited))
 	if server.HTTPEnabled {
 		go func() {

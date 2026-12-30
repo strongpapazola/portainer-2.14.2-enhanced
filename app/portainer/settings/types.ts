@@ -66,6 +66,11 @@ export interface OAuthSettings {
   UserIdentifier: string;
   Scopes: string;
   OAuthAutoCreateUsers: boolean;
+  OAuthAutoMapTeamMemberships?: boolean;
+  TeamMemberships?: {
+    OAuthClaimName: string;
+    OAuthClaimMappings: { ClaimValRegex: string; Team: TeamId }[] | null;
+  };
   DefaultTeamID: TeamId;
   SSO: boolean;
   LogoutURI: string;
@@ -109,7 +114,7 @@ export interface Settings {
   KubectlShellImage: string;
   TrustOnFirstConnect: boolean;
   EnforceEdgeID: boolean;
-  AgentSecret: string;
+  AgentSecretConfigured: boolean;
   EdgePortainerUrl: string;
   EdgeAgentCheckinInterval: number;
   EdgeCommandInterval: number;

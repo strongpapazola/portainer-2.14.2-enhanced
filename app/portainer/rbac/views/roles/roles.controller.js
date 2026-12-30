@@ -10,6 +10,11 @@ export default class RolesController {
         actions: [
           ['KubernetesPodLogs', 'Read pod logs'],
           ['KubernetesWorkloadScale', 'Scale deployments, stateful sets and replica sets'],
+          ['KubernetesWorkloadCreate', 'Create workload controllers'],
+          ['KubernetesWorkloadEdit', 'Edit workload controllers'],
+          ['KubernetesWorkloadDelete', 'Delete workload controllers'],
+          ['KubernetesWorkloadRestart', 'Restart managed pods with Redeploy'],
+          ['KubernetesPodExec', 'Run commands in pods using the console'],
         ],
       },
       {

@@ -13,6 +13,10 @@ angular.module('portainer.app').factory('Registries', [
         update: { method: 'PUT', params: { id: '@id' } },
         remove: { method: 'DELETE', params: { id: '@id' } },
         configure: { method: 'POST', params: { id: '@id', action: 'configure' } },
+        repositories: { method: 'GET', params: { id: '@id', action: 'repositories' } },
+        tags: { method: 'GET', params: { id: '@id', action: 'tags' } },
+        manifest: { method: 'GET', params: { id: '@id', action: 'manifest' } },
+        deleteManifest: { method: 'DELETE', params: { id: '@id', action: 'manifest' } },
       }
     );
   },

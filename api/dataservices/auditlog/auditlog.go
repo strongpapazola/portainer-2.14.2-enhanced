@@ -1,6 +1,9 @@
 package auditlog
 
 import (
+	"log"
+	"os"
+	"strconv"
 	"time"
 
 	portainer "github.com/portainer/portainer/api"
@@ -14,18 +17,30 @@ const (
 
 type Service struct {
 	connection portainer.Connection
+	retention  time.Duration
 }
 
 func NewService(connection portainer.Connection) (*Service, error) {
 	if err := connection.SetServiceName(BucketName); err != nil {
 		return nil, err
 	}
-	return &Service{connection: connection}, nil
+	retention := Retention
+	if raw := os.Getenv("PORTAINER_AUDIT_RETENTION_DAYS"); raw != "" {
+		days, err := strconv.Atoi(raw)
+		if err != nil || days < 1 || days > 365 {
+			log.Print("Invalid PORTAINER_AUDIT_RETENTION_DAYS, using seven days")
+		} else {
+			retention = time.Duration(days) * 24 * time.Hour
+		}
+	}
+	return &Service{connection: connection, retention: retention}, nil
 }
+
+func (service *Service) Retention() time.Duration { return service.retention }
 
 func (service *Service) AuditLogs() ([]portainer.AuditLog, error) {
 	logs := make([]portainer.AuditLog, 0)
-	cutoff := time.Now().Add(-Retention).Unix()
+	cutoff := time.Now().Add(-service.retention).Unix()
 	err := service.connection.GetAllWithJsoniter(BucketName, &portainer.AuditLog{}, func(value interface{}) (interface{}, error) {
 		event := value.(*portainer.AuditLog)
 		if event.Timestamp >= cutoff {

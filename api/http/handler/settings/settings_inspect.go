@@ -15,7 +15,7 @@ import (
 // @security ApiKeyAuth
 // @security jwt
 // @produce json
-// @success 200 {object} portainer.Settings "Success"
+// @success 200 {object} settingsResponse "Success"
 // @failure 500 "Server error"
 // @router /settings [get]
 func (handler *Handler) settingsInspect(w http.ResponseWriter, r *http.Request) *httperror.HandlerError {
@@ -24,6 +24,5 @@ func (handler *Handler) settingsInspect(w http.ResponseWriter, r *http.Request) 
 		return &httperror.HandlerError{http.StatusInternalServerError, "Unable to retrieve the settings from the database", err}
 	}
 
-	hideFields(settings)
-	return response.JSON(w, settings)
+	return response.JSON(w, generateSettingsResponse(*settings))
 }

@@ -36,6 +36,11 @@ func TestEnvironmentOperations(t *testing.T) {
 		{"POST", "/29/kubernetes/helm", []portainer.RoleID{1, 3}},
 		{"PATCH", "/29/kubernetes/apis/apps/v1/namespaces/dev/deployments/api/scale", []portainer.RoleID{1, 3, 5}},
 		{"PATCH", "/29/kubernetes/apis/apps/v1/namespaces/dev/deployments/api", []portainer.RoleID{1, 3}},
+		{"POST", "/29/kubernetes/apis/apps/v1/namespaces/dev/deployments", []portainer.RoleID{1, 3}},
+		{"PUT", "/29/kubernetes/apis/apps/v1/namespaces/dev/deployments/api", []portainer.RoleID{1, 3}},
+		{"DELETE", "/29/kubernetes/apis/apps/v1/namespaces/dev/deployments/api", []portainer.RoleID{1, 3}},
+		{"DELETE", "/29/kubernetes/api/v1/namespaces/dev/pods/api", []portainer.RoleID{1, 3}},
+		{"POST", "/29/kubernetes/api/v1/namespaces/dev/pods/api/exec", []portainer.RoleID{1, 3}},
 		{"POST", "/stacks/1/start", []portainer.RoleID{1, 3}},
 	} {
 		for _, role := range []portainer.RoleID{0, 1, 2, 3, 4, 5, 99} {
@@ -61,9 +66,10 @@ func TestEnvironmentRevocationAndHelm(t *testing.T) {
 	require.NoError(t, store.User().Create(user))
 	group := &portainer.EndpointGroup{Name: "g", UserAccessPolicies: portainer.UserAccessPolicies{user.ID: {RoleID: authorization.ReadOnly}}}
 	require.NoError(t, store.EndpointGroup().Create(group))
-	ep := &portainer.Endpoint{ID: 29, GroupID: group.ID}
+	ep := &portainer.Endpoint{ID: 29, Type: portainer.AgentOnKubernetesEnvironment, GroupID: group.ID}
 	require.NoError(t, store.Endpoint().Create(ep))
 	b := NewRequestBouncer(store, nil, nil)
+	b.KubeClient = func(*portainer.Endpoint) (portainer.KubeClient, error) { return &namespaceClient{}, nil }
 	request := func(method string) *http.Request {
 		r := httptest.NewRequest(method, "/29/kubernetes/helm", nil)
 		return r.WithContext(StoreTokenData(r, &portainer.TokenData{ID: user.ID, Role: user.Role}))

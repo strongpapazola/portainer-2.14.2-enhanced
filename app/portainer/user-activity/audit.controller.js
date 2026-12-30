@@ -15,7 +15,7 @@ export default class AuditController {
     this.total = 0;
     this.request = 0;
     this.today = moment().format('YYYY-MM-DD');
-    this.earliest = moment().subtract(7, 'days').format('YYYY-MM-DD');
+    this.retentionDays = 7;
   }
 
   $onInit() {
@@ -46,6 +46,9 @@ export default class AuditController {
         if (request === this.request) {
           this.events = data.logs;
           this.total = data.totalCount;
+          this.retentionDays = data.retentionDays || 7;
+          this.earliest = moment().subtract(this.retentionDays, 'days').format('YYYY-MM-DD');
+          this.loki = data.loki;
         }
       })
       .catch((err) => {

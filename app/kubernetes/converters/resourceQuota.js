@@ -8,13 +8,24 @@ import {
   KubernetesPortainerResourceQuotaCPURequest,
   KubernetesPortainerResourceQuotaMemoryRequest,
   KubernetesResourceQuotaDefaults,
+  LoadBalancerQuotaKey,
+  StorageQuotaSuffix,
 } from 'Kubernetes/models/resource-quota/models';
 import { KubernetesResourceQuotaCreatePayload } from 'Kubernetes/models/resource-quota/payloads';
-import KubernetesResourceQuotaHelper from 'Kubernetes/helpers/resourceQuotaHelper';
+import KubernetesResourceQuotaHelper, { isValidCount, parseCount, storageQuotaRows, validResourceQuota } from 'Kubernetes/helpers/resourceQuotaHelper';
 import { KubernetesPortainerResourcePoolNameLabel, KubernetesPortainerResourcePoolOwnerLabel } from 'Kubernetes/models/resource-pool/models';
 import KubernetesResourceReservationHelper from 'Kubernetes/helpers/resourceReservationHelper';
-import KubernetesCommonHelper from 'Kubernetes/helpers/commonHelper';
 import { KubernetesResourcePoolFormValues } from 'Kubernetes/models/resource-pool/formValues';
+
+function setComputeLimit(hard, limit, request, value) {
+  if (value) {
+    hard[limit] = value;
+    hard[request] = value;
+  } else {
+    delete hard[limit];
+    delete hard[request];
+  }
+}
 
 class KubernetesResourceQuotaConverter {
   static apiToResourceQuota(data, yaml) {
@@ -22,25 +33,24 @@ class KubernetesResourceQuotaConverter {
     res.Id = data.metadata.uid;
     res.Namespace = data.metadata.namespace;
     res.Name = data.metadata.name;
-    res.CpuLimit = 0;
-    res.MemoryLimit = 0;
-    if (data.spec.hard && data.spec.hard[KubernetesPortainerResourceQuotaCPULimit]) {
-      res.CpuLimit = KubernetesResourceReservationHelper.parseCPU(data.spec.hard[KubernetesPortainerResourceQuotaCPULimit]);
+    res.Hard = { ...((data.spec && data.spec.hard) || {}) };
+    if (res.Hard[KubernetesPortainerResourceQuotaCPULimit]) {
+      res.CpuLimit = KubernetesResourceReservationHelper.parseCPU(res.Hard[KubernetesPortainerResourceQuotaCPULimit]);
     }
-    if (data.spec.hard && data.spec.hard[KubernetesPortainerResourceQuotaMemoryLimit]) {
-      res.MemoryLimit = filesizeParser(data.spec.hard[KubernetesPortainerResourceQuotaMemoryLimit], { base: 10 });
-    }
-
-    res.MemoryLimitUsed = 0;
-    if (data.status.used && data.status.used[KubernetesPortainerResourceQuotaMemoryLimit]) {
-      res.MemoryLimitUsed = filesizeParser(data.status.used[KubernetesPortainerResourceQuotaMemoryLimit], { base: 10 });
+    if (res.Hard[KubernetesPortainerResourceQuotaMemoryLimit]) {
+      res.MemoryLimit = filesizeParser(res.Hard[KubernetesPortainerResourceQuotaMemoryLimit], { base: 10 });
     }
 
-    res.CpuLimitUsed = 0;
-    if (data.status.used && data.status.used[KubernetesPortainerResourceQuotaCPULimit]) {
-      res.CpuLimitUsed = KubernetesResourceReservationHelper.parseCPU(data.status.used[KubernetesPortainerResourceQuotaCPULimit]);
+    const used = (data.status && data.status.used) || {};
+    if (used[KubernetesPortainerResourceQuotaMemoryLimit]) {
+      res.MemoryLimitUsed = filesizeParser(used[KubernetesPortainerResourceQuotaMemoryLimit], { base: 10 });
+    }
+
+    if (used[KubernetesPortainerResourceQuotaCPULimit]) {
+      res.CpuLimitUsed = KubernetesResourceReservationHelper.parseCPU(used[KubernetesPortainerResourceQuotaCPULimit]);
     }
     res.Yaml = yaml ? yaml.data : '';
+    res.Labels = { ...(data.metadata.labels || {}) };
     res.ResourcePoolName = data.metadata.labels ? data.metadata.labels[KubernetesPortainerResourcePoolNameLabel] : '';
     res.ResourcePoolOwner = data.metadata.labels ? data.metadata.labels[KubernetesPortainerResourcePoolOwnerLabel] : '';
     return res;
@@ -50,10 +60,13 @@ class KubernetesResourceQuotaConverter {
     const res = new KubernetesResourceQuotaCreatePayload();
     res.metadata.name = KubernetesResourceQuotaHelper.generateResourceQuotaName(quota.Namespace);
     res.metadata.namespace = quota.Namespace;
-    KubernetesCommonHelper.assignOrDeleteIfEmptyOrZero(res, `spec.hard['${KubernetesPortainerResourceQuotaCPURequest}']`, quota.CpuLimit);
-    KubernetesCommonHelper.assignOrDeleteIfEmptyOrZero(res, `spec.hard['${KubernetesPortainerResourceQuotaMemoryRequest}']`, quota.MemoryLimit);
-    KubernetesCommonHelper.assignOrDeleteIfEmptyOrZero(res, `spec.hard['${KubernetesPortainerResourceQuotaCPULimit}']`, quota.CpuLimit);
-    KubernetesCommonHelper.assignOrDeleteIfEmptyOrZero(res, `spec.hard['${KubernetesPortainerResourceQuotaMemoryLimit}']`, quota.MemoryLimit);
+    res.metadata.labels = { ...(quota.Labels || {}) };
+    if (quota.Hard) {
+      res.spec.hard = { ...quota.Hard };
+    } else {
+      setComputeLimit(res.spec.hard, KubernetesPortainerResourceQuotaCPULimit, KubernetesPortainerResourceQuotaCPURequest, quota.CpuLimit);
+      setComputeLimit(res.spec.hard, KubernetesPortainerResourceQuotaMemoryLimit, KubernetesPortainerResourceQuotaMemoryRequest, quota.MemoryLimit);
+    }
     res.metadata.labels[KubernetesPortainerResourcePoolNameLabel] = quota.ResourcePoolName;
     if (quota.ResourcePoolOwner) {
       res.metadata.labels[KubernetesPortainerResourcePoolOwnerLabel] = quota.ResourcePoolOwner;
@@ -70,11 +83,14 @@ class KubernetesResourceQuotaConverter {
   static patchPayload(oldQuota, newQuota) {
     const oldPayload = KubernetesResourceQuotaConverter.createPayload(oldQuota);
     const newPayload = KubernetesResourceQuotaConverter.createPayload(newQuota);
-    const payload = JsonPatch.compare(oldPayload, newPayload);
-    return payload;
+    // Kubernetes omits empty maps, so a patch adding the first key needs its parent.
+    if (!Object.keys(oldPayload.spec.hard).length && Object.keys(newPayload.spec.hard).length) {
+      delete oldPayload.spec.hard;
+    }
+    return JsonPatch.compare(oldPayload, newPayload);
   }
 
-  static quotaToResourcePoolFormValues(quota) {
+  static quotaToResourcePoolFormValues(quota, storageClasses) {
     const res = new KubernetesResourcePoolFormValues(KubernetesResourceQuotaDefaults);
     res.Name = quota.Namespace;
     res.CpuLimit = quota.CpuLimit;
@@ -82,21 +98,60 @@ class KubernetesResourceQuotaConverter {
     if (res.CpuLimit || res.MemoryLimit) {
       res.HasQuota = true;
     }
-    res.StorageClasses = quota.StorageRequests;
+    const hard = quota.Hard || {};
+    res.OriginalQuota = { Hard: hard, Labels: quota.Labels, CpuLimit: res.CpuLimit, MemoryLimit: res.MemoryLimit };
+    res.StorageClasses = storageQuotaRows(storageClasses, hard);
+    if (hard[LoadBalancerQuotaKey] !== undefined) {
+      res.UseLoadBalancersQuota = true;
+      const count = parseCount(hard[LoadBalancerQuotaKey]);
+      if (isValidCount(count)) {
+        res.LoadBalancersLimit = count;
+      } else {
+        res.ReadOnlyLoadBalancersLimit = hard[LoadBalancerQuotaKey];
+      }
+    }
     return res;
   }
 
   static resourcePoolFormValuesToResourceQuota(formValues) {
-    if (formValues.HasQuota) {
-      const quota = new KubernetesResourceQuota(formValues.Name);
-      if (formValues.HasQuota) {
-        quota.CpuLimit = formValues.CpuLimit;
-        quota.MemoryLimit = KubernetesResourceReservationHelper.bytesValue(formValues.MemoryLimit);
-      }
-      quota.ResourcePoolName = formValues.Name;
-      quota.ResourcePoolOwner = formValues.Owner;
-      return quota;
+    if (!validResourceQuota(formValues)) {
+      throw new Error('Invalid namespace resource quota');
     }
+    const quota = new KubernetesResourceQuota(formValues.Name);
+    const original = formValues.OriginalQuota;
+    const hard = { ...(original && original.Hard) };
+    if (formValues.HasQuota) {
+      quota.CpuLimit = formValues.CpuLimit;
+      quota.MemoryLimit = KubernetesResourceReservationHelper.bytesValue(formValues.MemoryLimit);
+    }
+    // Keep the API's exact quantities and asymmetric request/limit pairs until edited.
+    if (!original || original.CpuLimit !== quota.CpuLimit) {
+      setComputeLimit(hard, KubernetesPortainerResourceQuotaCPULimit, KubernetesPortainerResourceQuotaCPURequest, quota.CpuLimit);
+    }
+    if (!original || original.MemoryLimit !== (formValues.HasQuota ? formValues.MemoryLimit : 0)) {
+      setComputeLimit(hard, KubernetesPortainerResourceQuotaMemoryLimit, KubernetesPortainerResourceQuotaMemoryRequest, quota.MemoryLimit);
+    }
+    if (!formValues.UseLoadBalancersQuota) {
+      delete hard[LoadBalancerQuotaKey];
+    } else if (formValues.ReadOnlyLoadBalancersLimit === undefined && formValues.LoadBalancersLimit !== parseCount(hard[LoadBalancerQuotaKey])) {
+      hard[LoadBalancerQuotaKey] = String(formValues.LoadBalancersLimit);
+    }
+    for (const row of formValues.StorageClasses || []) {
+      const key = row.Name + StorageQuotaSuffix;
+      if (!row.Selected) {
+        delete hard[key];
+      } else if (row.ReadOnlyLimit === undefined && !(row.Size === 0 && /^0([a-zA-Z]*)$/.test(hard[key]))) {
+        hard[key] = row.Size === 0 || row.SizeUnit === 'B' ? String(row.Size) : row.Size + row.SizeUnit;
+      }
+    }
+    if (!Object.keys(hard).length && (!original || Object.keys(original.Hard).length)) {
+      return undefined;
+    }
+    quota.Hard = hard;
+    quota.Labels = original && original.Labels;
+    quota.ResourcePoolName = formValues.Name;
+    quota.ResourcePoolOwner = formValues.Owner;
+    return quota;
   }
 }
 

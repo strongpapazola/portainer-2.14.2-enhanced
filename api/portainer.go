@@ -510,9 +510,14 @@ type (
 	K8sNodesLimits map[string]*K8sNodeLimits
 
 	K8sNamespacePermission struct {
-		Edit  bool
-		Logs  bool
-		Scale bool
+		Edit            bool // Legacy full namespace edit binding, never for custom roles.
+		Logs            bool
+		Scale           bool
+		WorkloadCreate  bool
+		WorkloadEdit    bool
+		WorkloadDelete  bool
+		WorkloadRestart bool
+		PodExec         bool
 	}
 
 	K8sNamespaceAccessPolicy struct {
@@ -642,6 +647,25 @@ type (
 		SSO                  bool   `json:"SSO"`
 		LogoutURI            string `json:"LogoutURI"`
 		KubeSecretKey        []byte `json:"KubeSecretKey"`
+
+		OAuthAutoMapTeamMemberships bool                  `json:"OAuthAutoMapTeamMemberships,omitempty"`
+		TeamMemberships             *OAuthTeamMemberships `json:"TeamMemberships,omitempty"`
+	}
+
+	OAuthTeamMemberships struct {
+		OAuthClaimName     string              `json:"OAuthClaimName"`
+		OAuthClaimMappings []OAuthClaimMapping `json:"OAuthClaimMappings"`
+	}
+
+	OAuthClaimMapping struct {
+		ClaimValRegex string `json:"ClaimValRegex"`
+		Team          TeamID `json:"Team"`
+	}
+
+	// OAuthUser contains only the identity and groups from the provider's UserInfo response.
+	OAuthUser struct {
+		Username string
+		Groups   []string
 	}
 
 	// Pair defines a key/value string pair
@@ -1022,6 +1046,13 @@ type (
 		TeamID TeamID `json:"TeamID" example:"1"`
 		// Team role (1 for team leader and 2 for team member)
 		Role MembershipRole `json:"Role" example:"1"`
+		// Track the original grant so manual reassignments are never revoked by OAuth.
+		OAuthOrigin *OAuthMembershipOrigin `json:"OAuthOrigin,omitempty"`
+	}
+
+	OAuthMembershipOrigin struct {
+		UserID UserID `json:"UserID"`
+		TeamID TeamID `json:"TeamID"`
 	}
 
 	// TeamMembershipID represents a team membership identifier
@@ -1368,7 +1399,7 @@ type (
 
 	// OAuthService represents a service used to authenticate users using OAuth
 	OAuthService interface {
-		Authenticate(code string, configuration *OAuthSettings) (string, error)
+		Authenticate(code string, configuration *OAuthSettings) (*OAuthUser, error)
 	}
 
 	// ReverseTunnelService represents a service used to manage reverse tunnel connections.

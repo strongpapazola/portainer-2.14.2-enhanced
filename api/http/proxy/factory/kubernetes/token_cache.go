@@ -1,11 +1,11 @@
 package kubernetes
 
 import (
-	portainer "github.com/portainer/portainer/api"
 	"strconv"
 	"sync"
 
 	"github.com/orcaman/concurrent-map"
+	portainer "github.com/portainer/portainer/api"
 )
 
 type (
@@ -15,6 +15,7 @@ type (
 	}
 
 	tokenCache struct {
+		endpointID     portainer.EndpointID
 		permissions    map[int]map[string]portainer.K8sNamespacePermission
 		userTokenCache cmap.ConcurrentMap
 		mutex          sync.Mutex
@@ -32,6 +33,7 @@ func NewTokenCacheManager() *TokenCacheManager {
 // and return a pointer to that tokenCache instance.
 func (manager *TokenCacheManager) CreateTokenCache(endpointID int) *tokenCache {
 	tokenCache := newTokenCache()
+	tokenCache.endpointID = portainer.EndpointID(endpointID)
 
 	key := strconv.Itoa(endpointID)
 	manager.tokenCaches.Set(key, tokenCache)

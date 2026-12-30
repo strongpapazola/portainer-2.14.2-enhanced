@@ -1,5 +1,5 @@
 import { PortainerEndpointCreationTypes, PortainerEndpointTypes } from 'Portainer/models/endpoint/models';
-import { getAgentShortVersion } from 'Portainer/views/endpoints/helpers';
+import { kubernetesCommand, linuxCommand, winCommand } from 'Portainer/views/endpoints/agentCommands';
 import { baseHref } from '@/portainer/helpers/pathHelper';
 import { EndpointSecurityFormData } from '../../../components/endpointSecurity/porEndpointSecurityModel';
 
@@ -35,16 +35,6 @@ angular
       };
 
       const agentVersion = StateManager.getState().application.version;
-      const agentShortVersion = getAgentShortVersion(agentVersion);
-      $scope.agentSecret = '';
-
-      $scope.deployCommands = {
-        kubeLoadBalancer: `curl -L https://downloads.portainer.io/ce${agentShortVersion}/portainer-agent-k8s-lb.yaml -o portainer-agent-k8s.yaml; kubectl apply -f portainer-agent-k8s.yaml`,
-        kubeNodePort: `curl -L https://downloads.portainer.io/ce${agentShortVersion}/portainer-agent-k8s-nodeport.yaml -o portainer-agent-k8s.yaml; kubectl apply -f portainer-agent-k8s.yaml`,
-        agentLinux: agentLinuxSwarmCommand,
-        agentWindows: agentWindowsSwarmCommand,
-      };
-
       $scope.formValues = {
         Name: '',
         URL: '',
@@ -61,9 +51,9 @@ angular
       $scope.copyAgentCommand = function () {
         let command = '';
         if ($scope.state.deploymentTab === 2 && $scope.state.PlatformType === 'linux') {
-          command = $scope.deployCommands.agentLinux($scope.agentSecret);
+          command = $scope.deployCommands.agentLinux;
         } else if ($scope.state.deploymentTab === 2 && $scope.state.PlatformType === 'windows') {
-          command = $scope.deployCommands.agentWindows($scope.agentSecret);
+          command = $scope.deployCommands.agentWindows;
         } else if ($scope.state.deploymentTab === 1) {
           command = $scope.deployCommands.kubeNodePort;
         } else {
@@ -306,50 +296,18 @@ angular
           .then(function success(data) {
             $scope.groups = data.groups;
 
-            const settings = data.settings;
-
-            $scope.agentSecret = settings.AgentSecret;
+            const configured = data.settings.AgentSecretConfigured;
+            $scope.agentSecretConfigured = configured;
+            $scope.deployCommands = {
+              kubeLoadBalancer: kubernetesCommand(agentVersion, 'lb', configured, 'ce'),
+              kubeNodePort: kubernetesCommand(agentVersion, 'nodeport', configured, 'ce'),
+              agentLinux: linuxCommand(agentVersion, configured),
+              agentWindows: winCommand(agentVersion, configured),
+            };
           })
           .catch(function error(err) {
             Notifications.error('Failure', err, 'Unable to load groups');
           });
-      }
-
-      function agentLinuxSwarmCommand(agentSecret) {
-        let secret = agentSecret == '' ? '' : `\\\n  -e AGENT_SECRET=${agentSecret} `;
-        return `
-docker network create \\
-  --driver overlay \\
-  portainer_agent_network
-
-docker service create \\
-  --name portainer_agent \\
-  --network portainer_agent_network \\
-  -p 9001:9001/tcp ${secret}\\
-  --mode global \\
-  --constraint 'node.platform.os == linux' \\
-  --mount type=bind,src=//var/run/docker.sock,dst=/var/run/docker.sock \\
-  --mount type=bind,src=//var/lib/docker/volumes,dst=/var/lib/docker/volumes \\
-  portainer/agent:${agentVersion}
-  `;
-      }
-
-      function agentWindowsSwarmCommand(agentSecret) {
-        let secret = agentSecret == '' ? '' : `\\\n  -e AGENT_SECRET=${agentSecret} `;
-        return `
-docker network create \\
-  --driver overlay \\
-  portainer_agent_network && \\
-docker service create \\
-  --name portainer_agent \\
-  --network portainer_agent_network \\
-  -p 9001:9001/tcp  ${secret}\\
-  --mode global \\
-  --constraint 'node.platform.os == windows' \\
-  --mount type=npipe,src=\\\\.\\pipe\\docker_engine,dst=\\\\.\\pipe\\docker_engine \\
-  --mount type=bind,src=C:\\ProgramData\\docker\\volumes,dst=C:\\ProgramData\\docker\\volumes \\
-  portainer/agent:${agentVersion}
-  `;
       }
 
       initView();

@@ -15,7 +15,7 @@ import KubernetesFormValidationHelper from 'Kubernetes/helpers/formValidationHel
 import { KubernetesFormValidationReferences } from 'Kubernetes/models/application/formValues';
 import { KubernetesIngressClassTypes } from 'Kubernetes/ingress/constants';
 
-import { FeatureId } from '@/portainer/feature-flags/enums';
+import { storageQuotaRows, validResourceQuota } from 'Kubernetes/helpers/resourceQuotaHelper';
 
 class KubernetesCreateResourcePoolController {
   /* #region  CONSTRUCTOR */
@@ -34,24 +34,8 @@ class KubernetesCreateResourcePoolController {
     });
 
     this.IngressClassTypes = KubernetesIngressClassTypes;
-    this.LBQuotaFeatureId = FeatureId.K8S_RESOURCE_POOL_LB_QUOTA;
-
-    this.onToggleStorageQuota = this.onToggleStorageQuota.bind(this);
-    this.onToggleLoadBalancerQuota = this.onToggleLoadBalancerQuota.bind(this);
   }
   /* #endregion */
-
-  onToggleStorageQuota(storageClassName, enabled) {
-    this.$scope.$evalAsync(() => {
-      this.formValues.StorageClasses = this.formValues.StorageClasses.map((sClass) => (sClass.Name !== storageClassName ? sClass : { ...sClass, Selected: enabled }));
-    });
-  }
-
-  onToggleLoadBalancerQuota(enabled) {
-    this.$scope.$evalAsync(() => {
-      this.formValues.UseLoadBalancersQuota = enabled;
-    });
-  }
 
   onChangeIngressHostname() {
     const state = this.state.duplicates.ingressHosts;
@@ -121,7 +105,8 @@ class KubernetesCreateResourcePoolController {
   isCreateButtonDisabled() {
     return (
       this.state.actionInProgress ||
-      (this.formValues.HasQuota && !this.isQuotaValid()) ||
+      !this.state.isAdmin ||
+      !this.isQuotaValid() ||
       this.state.isAlreadyExist ||
       this.state.hasPrefixKube ||
       this.state.duplicates.ingressHosts.hasRefs
@@ -134,14 +119,7 @@ class KubernetesCreateResourcePoolController {
   }
 
   isQuotaValid() {
-    if (
-      this.state.sliderMaxCpu < this.formValues.CpuLimit ||
-      this.state.sliderMaxMemory < this.formValues.MemoryLimit ||
-      (this.formValues.CpuLimit === 0 && this.formValues.MemoryLimit === 0)
-    ) {
-      return false;
-    }
-    return true;
+    return validResourceQuota(this.formValues, this.state);
   }
 
   checkDefaults() {
@@ -217,6 +195,7 @@ class KubernetesCreateResourcePoolController {
         this.formValues = new KubernetesResourcePoolFormValues(this.defaults);
         this.formValues.EndpointId = this.endpoint.Id;
         this.formValues.HasQuota = true;
+        this.formValues.StorageClasses = storageQuotaRows(endpoint.Kubernetes.Configuration.StorageClasses);
 
         this.state = {
           actionInProgress: false,

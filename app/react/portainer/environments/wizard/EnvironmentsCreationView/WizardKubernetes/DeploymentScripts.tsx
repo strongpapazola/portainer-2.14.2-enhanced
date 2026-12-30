@@ -4,26 +4,24 @@ import { CopyButton } from '@/portainer/components/Button/CopyButton';
 import { Code } from '@/portainer/components/Code';
 import { FormSectionTitle } from '@/portainer/components/form-components/FormSectionTitle';
 import { NavTabs } from '@/portainer/components/NavTabs/NavTabs';
-import { getAgentShortVersion } from '@/portainer/views/endpoints/helpers';
+import { kubernetesCommand } from '@/portainer/views/endpoints/agentCommands';
 import { useAgentDetails } from '@/portainer/environments/queries/useAgentDetails';
 
 const deployments = [
   {
     id: 'k8sLoadBalancer',
     label: 'Kubernetes via load balancer',
-    command: kubeLoadBalancerCommand,
-    showAgentSecretMessage: true,
+    service: 'lb',
   },
   {
     id: 'k8sNodePort',
     label: 'Kubernetes via node port',
-    command: kubeNodePortCommand,
-    showAgentSecretMessage: true,
+    service: 'nodeport',
   },
-];
+] as const;
 
 export function DeploymentScripts() {
-  const [deployType, setDeployType] = useState(deployments[0].id);
+  const [deployType, setDeployType] = useState<string>(deployments[0].id);
 
   const agentDetailsQuery = useAgentDetails();
 
@@ -31,20 +29,24 @@ export function DeploymentScripts() {
     return null;
   }
 
-  const { agentVersion, agentSecret } = agentDetailsQuery;
+  const { agentVersion, agentSecretConfigured } = agentDetailsQuery;
 
   const options = deployments.map((c) => {
-    const code = c.command(agentVersion);
+    const code = kubernetesCommand(
+      agentVersion,
+      c.service,
+      agentSecretConfigured,
+      'ee'
+    );
 
     return {
       id: c.id,
       label: c.label,
       children: (
-        <DeployCode
-          agentSecret={agentSecret}
-          showAgentSecretMessage={c.showAgentSecretMessage}
-          code={code}
-        />
+        <>
+          <Code>{code}</Code>
+          <CopyButton copyText={code}>Copy command</CopyButton>
+        </>
       ),
     };
   });
@@ -60,53 +62,20 @@ export function DeploymentScripts() {
         </span>
       </div>
 
+      {agentSecretConfigured && (
+        <p className="text-muted small my-6">
+          Download the manifest and set <code>AGENT_SECRET</code> on the agent
+          container to the same value as on the Portainer server using a
+          Kubernetes Secret. Then run{' '}
+          <code>kubectl apply -f portainer-agent-k8s.yaml</code>.
+        </p>
+      )}
+
       <NavTabs
         options={options}
         onSelect={(id: string) => setDeployType(id)}
         selectedId={deployType}
       />
-    </>
-  );
-}
-
-function kubeNodePortCommand(agentVersion: string) {
-  const agentShortVersion = getAgentShortVersion(agentVersion);
-
-  return `curl -L https://downloads.portainer.io/ee${agentShortVersion}/portainer-agent-k8s-nodeport.yaml -o portainer-agent-k8s.yaml; kubectl apply -f portainer-agent-k8s.yaml`;
-}
-
-function kubeLoadBalancerCommand(agentVersion: string) {
-  const agentShortVersion = getAgentShortVersion(agentVersion);
-
-  return `curl -L https://downloads.portainer.io/ee${agentShortVersion}/portainer-agent-k8s-lb.yaml -o portainer-agent-k8s.yaml; kubectl apply -f portainer-agent-k8s.yaml`;
-}
-
-interface LoadBalancerProps {
-  agentSecret?: string;
-  showAgentSecretMessage?: boolean;
-  code: string;
-}
-
-function DeployCode({
-  agentSecret,
-  showAgentSecretMessage,
-  code,
-}: LoadBalancerProps) {
-  return (
-    <>
-      {showAgentSecretMessage && agentSecret && (
-        <p className="text-muted small my-6">
-          <i
-            className="fa fa-info-circle blue-icon space-right"
-            aria-hidden="true"
-          />
-          Note that the environment variable AGENT_SECRET will need to be set to
-          <code>{agentSecret}</code>. Please update the manifest that will be
-          downloaded from the following script.
-        </p>
-      )}
-      <Code>{code}</Code>
-      <CopyButton copyText={code}>Copy command</CopyButton>
     </>
   );
 }

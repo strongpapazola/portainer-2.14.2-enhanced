@@ -10,6 +10,7 @@ import (
 )
 
 func TestAuditLogPersistenceAndRetention(t *testing.T) {
+	t.Setenv("PORTAINER_AUDIT_RETENTION_DAYS", "")
 	_, store, cleanup := datastore.MustNewTestStore(true, true)
 	defer cleanup()
 	cutoff := time.Now().Add(-auditlog.Retention).Unix()
@@ -37,4 +38,30 @@ func TestAuditLogPersistenceAndRetention(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, events, 1)
 	require.Equal(t, "new", events[0].Username)
+}
+
+func TestAuditLogConfiguredRetention(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		days  int
+	}{
+		{"", 7}, {"0", 7}, {"-1", 7}, {"invalid", 7}, {"366", 7}, {"1", 1}, {"30", 30}, {"365", 365},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			t.Setenv("PORTAINER_AUDIT_RETENTION_DAYS", tc.value)
+			_, store, cleanup := datastore.MustNewTestStore(true, false)
+			defer cleanup()
+			logs := store.AuditLog()
+			ttl := time.Duration(tc.days) * 24 * time.Hour
+			require.Equal(t, ttl, logs.Retention())
+			cutoff := time.Now().Add(-ttl).Unix()
+			for _, timestamp := range []int64{cutoff - 60, cutoff + 60} {
+				require.NoError(t, logs.Create(&portainer.AuditLog{Timestamp: timestamp}))
+			}
+			events, err := logs.AuditLogs()
+			require.NoError(t, err)
+			require.Len(t, events, 1)
+			require.Equal(t, cutoff+60, events[0].Timestamp)
+		})
+	}
 }

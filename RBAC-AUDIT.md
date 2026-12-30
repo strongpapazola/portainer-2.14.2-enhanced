@@ -23,9 +23,11 @@ nonzero assignments before rollout, particularly role 1.
 The HTTP API enforces the restrictions. Existing UI actions can still appear
 and return HTTP 403. Kubernetes keeps the user's existing service account and
 namespace restrictions. No environment role grants global administration.
-Restricted roles cannot open terminals, download stack files or read raw
-Kubernetes Secrets. Restricted users see no Kubernetes Secret entries in aggregated lists. Workload metadata, configuration and logs can themselves contain
-sensitive data. Access to these reads should be granted accordingly.
+Restricted roles cannot download stack files, open Docker or kubectl shells,
+or read raw Kubernetes Secrets. Only an explicit pod exec grant opens the
+scoped pod console. Aggregated lists omit Kubernetes Secret entries for
+restricted users. Workload metadata, configuration and logs can themselves
+contain sensitive data. Grant these reads accordingly.
 
 Legacy Docker resource controls have no reliable environment ID. A user with
 any restricted grant needs an administrator to edit those unscoped ACLs.
@@ -51,6 +53,48 @@ be changed. Remove environment and group grants before deleting a role.
 Remove namespace assignments first as well. A deleted role ID in a cluster
 ConfigMap denies access until the assignment is removed or replaced.
 
+### Kubernetes workload actions
+
+Each action must survive both the environment and namespace grants. The Hub
+uses the endpoint and namespace in the request path for workload operations.
+Kubernetes validates the resource body against that path. The workload
+controllers are `apps/v1` Deployments, StatefulSets, DaemonSets and ReplicaSets
+and `batch/v1` Jobs and CronJobs.
+
+| Custom role action | Hub operation | Additional namespaced Kubernetes permission |
+| --- | --- | --- |
+| `KubernetesWorkloadCreate` | POST to a controller collection | `create` on controllers |
+| `KubernetesWorkloadEdit` | PUT or JSON, merge or strategic merge PATCH on one controller | `update`, `patch` on controllers |
+| `KubernetesWorkloadDelete` | DELETE one named controller | `delete` on controllers |
+| `KubernetesWorkloadRestart` | **Applications > Redeploy** sends one bodyless DELETE per managed pod | `create` on `pods/eviction` |
+| `KubernetesPodExec` | **Applications > Containers > Console** uses `GET /api/websocket/pod` with one endpoint, namespace, pod and container | `create` on `pods/exec` |
+
+Use **Add application with form**, **Edit this application** and **Remove** for
+simple controller operations. The form may also try to change a Service, Ingress,
+volume or autoscaler. Those operations, stacks, Helm writes, server-side apply,
+standalone pod writes and collection deletion remain outside these grants.
+A multi-resource operation can partially succeed. Use the namespaced API for
+individual controller operations, including kinds the form does not expose.
+
+For restricted users the Hub verifies the pod's controller reference
+(ReplicaSet, StatefulSet or DaemonSet), then submits a `policy/v1` eviction
+with UID and resource version preconditions using the user's service account.
+A disruption budget, a concurrent change or a cluster without `policy/v1`
+evictions can block a restart. No direct pod deletion fallback occurs.
+Redeploy may interrupt service. Native Kubernetes RBAC cannot limit eviction
+to managed pods or exec to a particular container. The Hub rejects raw exec,
+attach, port forwarding and eviction requests from restricted users.
+
+**Treat workload creation, editing and pod exec as arbitrary code execution.**
+A pod can mount namespace Secrets or run under a powerful service account.
+A console user can read mounted credentials and use the pod's network access.
+Privileged containers and host mounts can expose the node and other workloads.
+Editing a controller can also change replicas or trigger a rollout without a
+separate scale or restart grant. Use isolated namespaces, least-privilege
+service accounts and admission policies that restrict pod security, mounts
+and service account selection. Keep the default namespace restricted where
+an implicit environment grant would be unsafe.
+
 ## Kubernetes namespace access
 
 A global administrator opens **Kubernetes > Namespaces > Manage access**.
@@ -67,12 +111,12 @@ API reads or replaces one namespace. Both UserAccessPolicies and TeamAccessPolic
 are required on PUT. Assignments live in the existing portainer-config ConfigMap.
 Hub authorization uses the current policy on each request. The service account
 is reconciled on the next authorized use after a permission change. Restricted
-users receive a namespaced Role and RoleBinding without Secrets or exec.
-Full users retain edit in their granted namespaces. The Hub filters namespace
-lists and rejects cross-namespace workload collections for non-admins.
-Use a namespace-specific pod console with full access. The unscoped kubectl
-shell is reserved for global administrators. Existing streams and native grants
-from other Kubernetes administrators are outside this reconciliation.
+users receive a dedicated namespaced Role and RoleBinding with read access
+and the selected actions. Only full users retain the `edit` binding. The Hub
+filters namespace lists and rejects cross-namespace workload collections for
+non-admins. The unscoped kubectl shell is reserved for global administrators.
+Existing streams and native grants from other Kubernetes administrators
+are outside this reconciliation.
 Back up cluster policies separately from the Hub database. Before rollback,
 review grants that an older Hub would interpret as unrestricted namespace edits.
 
@@ -85,9 +129,11 @@ request. HTTP status describes the outer response, not every nested read or
 command in a terminal. The remote IP is the connected peer, often a reverse
 proxy. Query strings, bodies, headers and webhook tokens are excluded.
 
-The audit bucket in the existing database keeps the latest 10,000 events
-across both views for up to seven days. Expired entries are hidden immediately
-and pruned on startup and hourly. Copies in backups have their own lifetime.
+The audit bucket holds at most 10,000 events across both views. Set
+`PORTAINER_AUDIT_RETENTION_DAYS` to an integer from 1 through 365 to change
+the retention window. Missing or invalid values default to seven days.
+The cap still applies. Expired entries are hidden immediately and pruned
+on startup and hourly. Copies in backups have their own lifetime.
 Storage errors are reported in the server logs and do not roll back operations.
 This is local request history. It provides no tamper-proof external archive.
 
@@ -95,3 +141,20 @@ Use the admin-only `GET /api/audit/logs` API with optional `type` (auth or
 activity), `result` (success or failure), `keyword`, `from` and `to` (Unix
 seconds inclusive), `page` (starts at 1) and `limit` (1 to 100). Results are
 newest first. `format=csv` exports all filtered rows with UTC timestamps.
+
+## Optional Loki export
+
+Set `PORTAINER_AUDIT_LOKI_URL` to a full push URL or a base URL to use
+`/loki/api/v1/push`. Prefer HTTPS because records include usernames, IPs
+and resource paths. Bearer authentication requires HTTPS. Mount a read-only
+token file outside `/data` and set `PORTAINER_AUDIT_LOKI_BEARER_TOKEN_FILE`
+to its path. Restart the Hub to reload the configuration. The exporter
+rejects redirects, credentials in the URL and query parameters. Missing URLs
+or invalid settings leave export disabled.
+
+The Hub sends new events asynchronously in batches of up to 64 with a
+five-second timeout. The in-memory queue holds 256 events. Failed requests
+are not retried. Queued records can be lost on shutdown. Local retention
+and writes are independent of delivery. Both audit views and the JSON API
+show `retentionDays` and, when export is enabled, Loki event counters
+(`loki.sent`, `loki.failed`, `loki.dropped`) since the last Hub restart.

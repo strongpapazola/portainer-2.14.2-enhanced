@@ -19,12 +19,9 @@ func TarGzDir(absolutePath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer outFile.Close()
 
 	zipWriter := gzip.NewWriter(outFile)
-	defer zipWriter.Close()
 	tarWriter := tar.NewWriter(zipWriter)
-	defer tarWriter.Close()
 
 	err = filepath.Walk(absolutePath, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -43,6 +40,12 @@ func TarGzDir(absolutePath string) (string, error) {
 		return addToArchive(tarWriter, pathInArchive, path, info)
 	})
 
+	// Even a successful walk can be followed by a failed footer or flush.
+	for _, closer := range []io.Closer{tarWriter, zipWriter, outFile} {
+		if closeErr := closer.Close(); err == nil {
+			err = closeErr
+		}
+	}
 	return targzPath, err
 }
 
@@ -67,6 +70,7 @@ func addToArchive(tarWriter *tar.Writer, pathInArchive string, path string, info
 	if err != nil {
 		return err
 	}
+	defer file.Close()
 	_, err = io.Copy(tarWriter, file)
 	return err
 }
@@ -85,7 +89,10 @@ func ExtractTarGz(r io.Reader, outputDirPath string) error {
 		header, err := tarReader.Next()
 
 		if err == io.EOF {
-			break
+			// Finish the gzip checksum and the authenticated stream before
+			// letting restore touch the live database.
+			_, err = io.Copy(io.Discard, zipReader)
+			return err
 		}
 
 		if err != nil {
@@ -97,6 +104,10 @@ func ExtractTarGz(r io.Reader, outputDirPath string) error {
 			// skip, dir will be created with a file
 		case tar.TypeReg:
 			p := filepath.Clean(filepath.Join(outputDirPath, header.Name))
+			rel, err := filepath.Rel(outputDirPath, p)
+			if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("invalid backup path")
+			}
 			if err := os.MkdirAll(filepath.Dir(p), 0744); err != nil {
 				return fmt.Errorf("Failed to extract dir %s", filepath.Dir(p))
 			}
@@ -105,15 +116,16 @@ func ExtractTarGz(r io.Reader, outputDirPath string) error {
 				return fmt.Errorf("Failed to create file %s", header.Name)
 			}
 			if _, err := io.Copy(outFile, tarReader); err != nil {
+				outFile.Close()
 				return fmt.Errorf("Failed to extract file %s", header.Name)
 			}
-			outFile.Close()
+			if err := outFile.Close(); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("Tar: uknown type: %v in %s",
 				header.Typeflag,
 				header.Name)
 		}
 	}
-
-	return nil
 }

@@ -205,183 +205,94 @@
   </div>
 </div>
 
-<div class="row">
+<div class="row" ng-if="state.canBackUp && !state.isDemo">
   <div class="col-sm-12">
     <rd-widget>
       <rd-widget-header icon="fa-download" title-text="Backup Portainer"></rd-widget-header>
       <rd-widget-body>
-        <form class="form-horizontal" ng-submit="backupPortainer()" name="backupPortainerForm">
+        <form class="form-horizontal" name="backupPortainerForm">
           <div class="col-sm-12 form-section-title"> Backup configuration </div>
           <box-selector options="backupOptions" value="formValues.backupFormType" on-change="(onBackupOptionsChange)" radio-name="'backupOptions'"></box-selector>
-          <div ng-if="formValues.backupFormType === BACKUP_FORM_TYPES.S3">
-            <!-- Schedule automatic backups -->
+          <div ng-if="formValues.backupFormType === BACKUP_FORM_TYPES.S3 && !state.s3Limited">
             <div class="form-group">
               <div class="col-sm-12">
-                <por-switch-field
-                  label="'Schedule automatic backups'"
-                  name="'s3-backup-setting'"
-                  feature-id="s3BackupFeatureId"
-                  checked="formValues.scheduleAutomaticBackups"
-                  label-class="'col-sm-2'"
-                  on-change="(onToggleAutoBackups)"
-                ></por-switch-field>
-              </div>
-            </div>
-            <!-- !Schedule automatic backups -->
-            <!-- Cron rule  -->
-            <div class="form-group" ng-if="formValues.scheduleAutomaticBackups">
-              <label for="cron_rule" class="col-sm-2 col-lg-2 control-label text-left">Cron rule</label>
-              <div class="col-sm-10 col-lg-10">
-                <input
-                  type="text"
-                  class="form-control"
-                  placeholder="0 2 * * *"
-                  id="cron_rule"
-                  name="cron_rule"
-                  ng-model="formValues.cronRule"
-                  limited-feature-dir="{{::s3BackupFeatureId}}"
-                  limited-feature-disabled
-                  limited-feature-class="limited-be"
-                  required
-                  cronRule
-                />
-              </div>
-            </div>
-            <!-- !Cron rule  -->
-            <!-- Access key id  -->
-            <div class="form-group">
-              <label for="access_key_id" class="col-sm-2 col-lg-2 control-label text-left">Access Key ID</label>
-              <div class="col-sm-9 col-lg-10">
-                <input
-                  type="text"
-                  class="form-control"
-                  id="access_key_id"
-                  name="access_key_id"
-                  ng-model="formValues.accessKeyId"
-                  ng-required="formValues.scheduleAutomaticBackups"
-                  limited-feature-dir="{{::s3BackupFeatureId}}"
-                  limited-feature-disabled
-                  limited-feature-class="limited-be"
-                />
-              </div>
-            </div>
-            <!-- !Access key id  -->
-            <!-- Secret access key -->
-            <div class="form-group">
-              <label for="secret_access_key" class="col-sm-3 col-lg-2 control-label text-left">Secret Access Key</label>
-              <div class="col-sm-9 col-lg-10">
-                <input
-                  type="password"
-                  class="form-control"
-                  id="secret_access_key"
-                  name="secret_access_key"
-                  ng-model="formValues.secretAccessKey"
-                  ng-required="formValues.scheduleAutomaticBackups"
-                  limited-feature-dir="{{::s3BackupFeatureId}}"
-                  limited-feature-disabled
-                  limited-feature-class="limited-be"
-                />
-              </div>
-            </div>
-            <!-- !Secret access key -->
-            <!-- Region -->
-            <div class="form-group">
-              <label for="region" class="col-sm-3 col-lg-2 control-label text-left">Region</label>
-              <div class="col-sm-9 col-lg-10">
-                <input
-                  type="text"
-                  class="form-control"
-                  placeholder="us-west-1"
-                  id="region"
-                  name="region"
-                  ng-model="formValues.region"
-                  ng-required="formValues.scheduleAutomaticBackups"
-                  limited-feature-dir="{{::s3BackupFeatureId}}"
-                  limited-feature-disabled
-                  limited-feature-class="limited-be"
-                />
-              </div>
-            </div>
-            <!-- !Region -->
-            <!-- Bucket name -->
-            <div class="form-group">
-              <label for="bucket_name" class="col-sm-3 col-lg-2 control-label text-left">Bucket name</label>
-              <div class="col-sm-9 col-lg-10">
-                <input
-                  type="text"
-                  class="form-control"
-                  id="bucket_name"
-                  name="bucket_name"
-                  ng-model="formValues.bucketName"
-                  ng-required="formValues.scheduleAutomaticBackups"
-                  limited-feature-dir="{{::s3BackupFeatureId}}"
-                  limited-feature-disabled
-                  limited-feature-class="limited-be"
-                />
-              </div>
-            </div>
-            <!-- !Bucket name -->
-            <div class="col-sm-12 form-section-title"> Security settings </div>
-            <!-- Password protect S3 -->
-            <div class="form-group">
-              <label for="password_protect" class="col-sm-1 control-label text-left">Password protect</label>
-              <div class="col-sm-1">
-                <label class="switch" data-cy="settings-s3PasswordToggle">
-                  <input type="checkbox" id="password_protect_s3" name="password_protect_s3" ng-model="formValues.passwordProtectS3" disabled />
-                  <i></i>
-                </label>
-              </div>
-            </div>
-            <!-- !Password protect S3 -->
-            <!-- Password S3 -->
-            <div class="form-group" ng-if="formValues.passwordProtectS3">
-              <label for="password" class="col-sm-1 control-label text-left">Password</label>
-              <div class="col-sm-3">
-                <input type="password" class="form-control" ng-model="formValues.passwordS3" id="password_S3" name="password_S3" required data-cy="settings-backups3pw" />
-              </div>
-            </div>
-            <div class="form-group col-md-12" ng-show="backupPortainerForm.password_S3.$invalid">
-              <div class="small text-warning">
-                <div ng-messages="backupPortainerForm.password_S3.$error">
-                  <p ng-message="required"> <i class="fa fa-exclamation-triangle" aria-hidden="true"></i> This field is required.</p>
+                <p>S3 backups use age encryption before upload. Keep the backup password in a separate, secure location for restores.</p>
+                <div role="status" aria-live="polite">
+                  <p ng-if="!s3 && state.loadingS3">Checking S3 backup status...</p>
+                  <p ng-if="!s3 && !state.loadingS3" class="text-warning">S3 backup status unavailable.</p>
+                  <p ng-if="s3 && !s3.Configured" class="text-warning">
+                    Set PORTAINER_BACKUP_S3_FILE on the server to a valid, read-only JSON file outside the data directory. Include the destination, credentials and backup password.
+                  </p>
+                  <p ng-if="s3.ScheduleError" class="text-warning">Unable to read the saved schedule. Automatic backups are disabled. Save a new schedule to recover.</p>
+                  <p ng-if="s3.Running">A backup is in progress.</p>
+                  <p ng-if="s3 && !s3.TimestampUTC && !s3.Running">No S3 backups have run since startup.</p>
+                  <p ng-if="s3.TimestampUTC" ng-class="{ 'text-danger': s3.Failed }">
+                    Last S3 backup {{ s3.Failed ? 'failed' : 'succeeded' }} at {{ s3.TimestampUTC | date: 'yyyy-MM-dd HH:mm:ss':'UTC' }} UTC. {{ s3.Error }}
+                  </p>
+                  <p ng-if="s3.NextRunUTC">Next scheduled run at {{ s3.NextRunUTC | date: 'yyyy-MM-dd HH:mm:ss':'UTC' }} UTC.</p>
+                  <p ng-if="s3 && !s3.Enabled && !s3.ScheduleError">Automatic backups are off.</p>
                 </div>
-              </div>
-            </div>
-            <!-- !Password S3 -->
-            <div class="form-group">
-              <div class="col-sm-12">
                 <button
                   type="button"
                   class="btn btn-primary btn-sm"
-                  ng-disabled="backupPortainerForm.$invalid"
                   ng-click="exportBackup()"
-                  limited-feature-dir="{{::s3BackupFeatureId}}"
-                  limited-feature-disabled
-                  limited-feature-class="limited-be"
+                  ng-disabled="!s3.Configured || s3.Running || state.savingS3 || state.loadingS3 || state.backupInProgress"
                 >
-                  <span> <i class="fa fa-upload" aria-hidden="true"></i> Export backup</span>
+                  <i class="fa fa-upload" aria-hidden="true"></i> Back up now
                 </button>
+                <button type="button" class="btn btn-default btn-sm" ng-click="refreshS3()" ng-disabled="state.loadingS3 || state.savingS3">Refresh status</button>
               </div>
             </div>
-            <div class="form-group">
-              <hr />
-              <div class="col-sm-12">
-                <button
-                  type="submit"
-                  class="btn btn-primary btn-sm"
-                  ng-disabled="backupPortainerForm.$invalid ||state.backupInProgress"
-                  ng-click="saveS3BackupSettings()"
-                  limited-feature-dir="{{::s3BackupFeatureId}}"
-                  limited-feature-disabled
-                  limited-feature-class="limited-be"
-                >
-                  <span>Save backup settings</span>
-                </button>
+            <div ng-if="s3.Configured || s3.Enabled">
+              <div class="form-group">
+                <div class="col-sm-12">
+                  <por-switch-field
+                    label="'Schedule automatic backups'"
+                    name="'s3-backup-setting'"
+                    checked="formValues.scheduleAutomaticBackups"
+                    label-class="'col-sm-3'"
+                    disabled="state.savingS3"
+                    on-change="(onToggleAutoBackups)"
+                  ></por-switch-field>
+                </div>
+              </div>
+              <div class="form-group" ng-if="formValues.scheduleAutomaticBackups">
+                <label for="cron_rule" class="col-sm-3 control-label text-left">Cron rule (UTC)</label>
+                <div class="col-sm-9">
+                  <input
+                    type="text"
+                    class="form-control"
+                    id="cron_rule"
+                    name="cron_rule"
+                    ng-model="formValues.cronRule"
+                    maxlength="128"
+                    required
+                    aria-describedby="cron_help"
+                    ng-disabled="state.savingS3"
+                  />
+                  <p class="help-block" id="cron_help"
+                    >Use five fields for minute, hour, day of month, month and day of week. For example, <code>0 2 * * *</code> runs daily at 02:00 UTC.</p
+                  >
+                </div>
+              </div>
+              <div class="form-group">
+                <div class="col-sm-12">
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm"
+                    ng-disabled="backupPortainerForm.$invalid || state.loadingS3 || state.savingS3 || (formValues.scheduleAutomaticBackups && !s3.Configured)"
+                    ng-click="saveS3BackupSettings()"
+                    >Save schedule</button
+                  >
+                </div>
               </div>
             </div>
           </div>
           <div ng-if="formValues.backupFormType === BACKUP_FORM_TYPES.FILE">
             <div class="col-sm-12 form-section-title"> Security settings </div>
+            <p class="text-muted" ng-if="formValues.passwordProtect"
+              >Password-protected backups use age encryption. Restore them with this fork or decrypt them with age before using an older release.</p
+            >
             <!-- Password protect -->
             <div class="form-group">
               <label for="password_protect" class="col-sm-1 control-label text-left">Password protect</label>
@@ -417,7 +328,7 @@
                   type="button"
                   class="btn btn-primary btn-sm"
                   ng-click="downloadBackup()"
-                  ng-disabled="backupPortainerForm.$invalid || state.backupInProgress || state.featureLimited"
+                  ng-disabled="backupPortainerForm.$invalid || state.backupInProgress"
                   button-spinner="state.backupInProgress"
                   data-cy="settings-downloadLocalBackup"
                 >

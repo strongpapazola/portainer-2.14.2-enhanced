@@ -5,6 +5,8 @@ export const KubernetesPortainerResourceQuotaCPULimit = 'limits.cpu';
 export const KubernetesPortainerResourceQuotaMemoryLimit = 'limits.memory';
 export const KubernetesPortainerResourceQuotaCPURequest = 'requests.cpu';
 export const KubernetesPortainerResourceQuotaMemoryRequest = 'requests.memory';
+export const LoadBalancerQuotaKey = 'services.loadbalancers';
+export const StorageQuotaSuffix = '.storageclass.storage.k8s.io/requests.storage';
 
 export const KubernetesResourceQuotaDefaults = {
   CpuLimit: 0,
@@ -16,6 +18,8 @@ export function KubernetesResourceQuota(namespace) {
     Id: '',
     Namespace: namespace ? namespace : '',
     Name: namespace ? KubernetesResourceQuotaHelper.generateResourceQuotaName(namespace) : '',
+    Hard: undefined,
+    Labels: undefined,
     CpuLimit: KubernetesResourceQuotaDefaults.CpuLimit,
     MemoryLimit: KubernetesResourceQuotaDefaults.MemoryLimit,
     CpuLimitUsed: KubernetesResourceQuotaDefaults.CpuLimit,

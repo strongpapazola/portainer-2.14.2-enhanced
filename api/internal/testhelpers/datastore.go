@@ -34,6 +34,7 @@ type testDatastore struct {
 	webhook                 dataservices.WebhookService
 }
 
+func (d *testDatastore) GetDatabaseFileName() string                        { return "portainer.db" }
 func (d *testDatastore) BackupTo(io.Writer) error                           { return nil }
 func (d *testDatastore) Open() (bool, error)                                { return false, nil }
 func (d *testDatastore) Init() error                                        { return nil }

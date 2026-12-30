@@ -84,6 +84,10 @@ func (store *Store) Close() error {
 	return store.connection.Close()
 }
 
+func (store *Store) GetDatabaseFileName() string {
+	return store.connection.GetDatabaseFileName()
+}
+
 // BackupTo backs up db to a provided writer.
 // It does hot backup and doesn't block other database reads and writes
 func (store *Store) BackupTo(w io.Writer) error {

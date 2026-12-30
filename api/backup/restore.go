@@ -1,12 +1,13 @@
 package backup
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"os"
 	"path/filepath"
-	"time"
 
+	"filippo.io/age"
 	"github.com/pkg/errors"
 	"github.com/portainer/portainer/api/archive"
 	"github.com/portainer/portainer/api/crypto"
@@ -15,8 +16,6 @@ import (
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/offlinegate"
 )
-
-var filesToRestore = append(filesToBackup, "portainer.db")
 
 // Restores system state from backup archive, will trigger system shutdown, when finished.
 func RestoreArchive(archive io.Reader, password string, filestorePath string, gate *offlinegate.OfflineGate, datastore dataservices.DataStore, shutdownTrigger context.CancelFunc) error {
@@ -28,14 +27,22 @@ func RestoreArchive(archive io.Reader, password string, filestorePath string, ga
 		}
 	}
 
-	restorePath := filepath.Join(filestorePath, "restore", time.Now().Format("20060102150405"))
-	defer os.RemoveAll(filepath.Dir(restorePath))
+	restorePath, err := os.MkdirTemp(filestorePath, ".restore-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(restorePath)
 
 	err = extractArchive(archive, restorePath)
 	if err != nil {
 		return errors.Wrap(err, "cannot extract files from the archive. Please ensure the password is correct and try again")
 	}
 
+	_, plainErr := os.Stat(filepath.Join(restorePath, boltdb.DatabaseFileName))
+	_, encryptedErr := os.Stat(filepath.Join(restorePath, boltdb.EncryptedDatabaseFileName))
+	if (plainErr == nil) == (encryptedErr == nil) {
+		return errors.New("expected exactly one database in backup")
+	}
 	unlock := gate.Lock()
 	defer unlock()
 
@@ -52,7 +59,19 @@ func RestoreArchive(archive io.Reader, password string, filestorePath string, ga
 }
 
 func decrypt(r io.Reader, password string) (io.Reader, error) {
-	return crypto.AesDecrypt(r, []byte(password))
+	input := bufio.NewReader(r)
+	const prefix = "age-encryption.org/"
+	header, _ := input.Peek(len(prefix))
+	if string(header) != prefix {
+		// Read backups from earlier Portainer versions.
+		return crypto.AesDecrypt(input, []byte(password))
+	}
+	identity, err := age.NewScryptIdentity(password)
+	if err != nil {
+		return nil, err
+	}
+	identity.SetMaxWorkFactor(16)
+	return age.Decrypt(input, identity)
 }
 
 func extractArchive(r io.Reader, destinationDirPath string) error {
@@ -60,7 +79,7 @@ func extractArchive(r io.Reader, destinationDirPath string) error {
 }
 
 func restoreFiles(srcDir string, destinationDir string) error {
-	for _, filename := range filesToRestore {
+	for _, filename := range filesToBackup {
 		err := filesystem.CopyPath(filepath.Join(srcDir, filename), destinationDir)
 		if err != nil {
 			return err

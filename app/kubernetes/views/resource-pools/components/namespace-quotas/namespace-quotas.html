@@ -1,0 +1,82 @@
+<div class="col-sm-12 form-section-title">Load balancers</div>
+<div class="form-group">
+  <div class="col-sm-12">
+    <por-switch-field
+      data-cy="'k8sNamespaceCreate-loadBalancerQuotaToggle'"
+      label="'Load balancer quota'"
+      name="'k8s-resourcepool-lbquota'"
+      feature-id="$ctrl.lbFeatureId"
+      checked="$ctrl.formValues.UseLoadBalancersQuota"
+      on-change="($ctrl.onToggleLoadBalancers)"
+    ></por-switch-field>
+  </div>
+</div>
+<div class="form-group" ng-if="$ctrl.formValues.UseLoadBalancersQuota">
+  <label for="load-balancers-limit" class="col-sm-3 col-lg-2 control-label text-left">Maximum services</label>
+  <div class="col-sm-3" ng-if="$ctrl.formValues.ReadOnlyLoadBalancersLimit === undefined">
+    <input
+      id="load-balancers-limit"
+      name="load_balancers_limit"
+      type="number"
+      min="0"
+      step="1"
+      class="form-control"
+      ng-model="$ctrl.formValues.LoadBalancersLimit"
+      ng-disabled="$ctrl.lbLimited"
+      data-cy="k8sNamespace-loadBalancerQuotaInput"
+      required
+    />
+    <p class="small text-warning" ng-if="!$ctrl.isValidCount($ctrl.formValues.LoadBalancersLimit)">Enter a non-negative whole number.</p>
+  </div>
+  <div class="col-sm-3" ng-if="$ctrl.formValues.ReadOnlyLoadBalancersLimit !== undefined">
+    {{ $ctrl.formValues.ReadOnlyLoadBalancersLimit }} <span class="small text-muted">This count cannot be edited here. Turn off the quota to remove it.</span>
+  </div>
+  <div class="col-sm-6">
+    <p class="small text-muted">Set to 0 to prevent new LoadBalancer services in this namespace.</p>
+  </div>
+</div>
+
+<div class="col-sm-12 form-section-title">Storage</div>
+<div class="form-group">
+  <div class="col-sm-12 small text-muted">
+    <span ng-if="!$ctrl.formValues.StorageClasses.length">No storage classes are configured for this environment.</span>
+    <span ng-if="$ctrl.formValues.StorageClasses.length">Limit total storage requested per class. Set a limit to 0 to prevent new storage requests for that class.</span>
+  </div>
+</div>
+<div ng-repeat="sc in $ctrl.formValues.StorageClasses track by sc.Name">
+  <storage-class-switch value="sc.Selected" name="sc.Name" on-change="($ctrl.onToggleStorage)"></storage-class-switch>
+  <div class="form-group" ng-if="sc.Selected">
+    <label for="storage-limit-{{ $index }}" class="col-sm-3 col-lg-2 control-label text-left">Storage limit</label>
+    <div class="col-sm-3" ng-if="sc.ReadOnlyLimit === undefined">
+      <div class="input-group">
+        <input
+          id="storage-limit-{{ $index }}"
+          name="storage_limit_{{ $index }}"
+          type="number"
+          min="0"
+          step="1"
+          class="form-control"
+          ng-model="sc.Size"
+          ng-disabled="$ctrl.storageLimited"
+          aria-label="Storage limit for {{ sc.Name }}"
+          data-cy="k8sNamespace-storageQuotaInput-{{ sc.Name }}"
+          required
+        />
+        <span class="input-group-addon" style="padding: 0">
+          <select
+            class="form-control"
+            ng-model="sc.SizeUnit"
+            ng-options="unit for unit in $ctrl.units"
+            ng-disabled="$ctrl.storageLimited"
+            aria-label="Storage unit for {{ sc.Name }}"
+            required
+          ></select>
+        </span>
+      </div>
+      <p class="small text-warning" ng-if="!$ctrl.isValidStorageLimit(sc)">Enter a non-negative whole number below 8 EiB.</p>
+    </div>
+    <div class="col-sm-9" ng-if="sc.ReadOnlyLimit !== undefined">
+      {{ sc.ReadOnlyLimit }} <span class="small text-muted">This quantity cannot be edited here. Turn off the quota to remove it.</span>
+    </div>
+  </div>
+</div>

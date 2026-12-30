@@ -2,7 +2,6 @@ package auth
 
 import (
 	"errors"
-	"log"
 	"net/http"
 
 	"github.com/asaskevich/govalidator"
@@ -11,10 +10,11 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	httperrors "github.com/portainer/portainer/api/http/errors"
 	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/oauth"
 )
 
 type oauthPayload struct {
-	// OAuth code returned from OAuth Provided
+	// Authorization code returned by the OAuth provider
 	Code string
 }
 
@@ -23,23 +23,6 @@ func (payload *oauthPayload) Validate(r *http.Request) error {
 		return errors.New("Invalid OAuth authorization code")
 	}
 	return nil
-}
-
-func (handler *Handler) authenticateOAuth(code string, settings *portainer.OAuthSettings) (string, error) {
-	if code == "" {
-		return "", errors.New("Invalid OAuth authorization code")
-	}
-
-	if settings == nil {
-		return "", errors.New("Invalid OAuth configuration")
-	}
-
-	username, err := handler.OAuthService.Authenticate(code, settings)
-	if err != nil {
-		return "", err
-	}
-
-	return username, nil
 }
 
 // @id ValidateOAuth
@@ -71,19 +54,37 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 		return &httperror.HandlerError{StatusCode: http.StatusForbidden, Message: "OAuth authentication is not enabled", Err: errors.New("OAuth authentication is not enabled")}
 	}
 
-	username, err := handler.authenticateOAuth(payload.Code, &settings.OAuthSettings)
-	if err != nil {
-		log.Printf("[DEBUG] - OAuth authentication error: %s", err)
+	oauthUser, err := handler.OAuthService.Authenticate(payload.Code, &settings.OAuthSettings)
+	if err != nil || oauthUser == nil || oauthUser.Username == "" {
 		return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to authenticate through OAuth", Err: httperrors.ErrUnauthorized}
 	}
 
-	user, err := handler.DataStore.User().UserByUsername(username)
-	if err != nil && !handler.DataStore.IsErrObjectNotFound(err) {
-		return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to retrieve a user with the specified username from the database", Err: err}
+	desired, err := oauth.MappedTeams(&settings.OAuthSettings, oauthUser.Groups)
+	if err != nil {
+		return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Invalid OAuth mapping configuration", Err: httperrors.ErrUnauthorized}
 	}
 
-	if user == nil && !settings.OAuthSettings.OAuthAutoCreateUsers {
-		return &httperror.HandlerError{StatusCode: http.StatusForbidden, Message: "Account not created beforehand in Portainer and automatic user provisioning not enabled", Err: httperrors.ErrUnauthorized}
+	user, provisionErr := handler.provisionOAuthUser(oauthUser.Username, &settings.OAuthSettings, desired)
+	if provisionErr != nil {
+		return provisionErr
+	}
+
+	security.AuditIdentity(r, user.ID, user.Username, "OAuth")
+	return handler.writeToken(w, user, false)
+}
+
+func (handler *Handler) provisionOAuthUser(username string, settings *portainer.OAuthSettings, desired map[portainer.TeamID]bool) (*portainer.User, *httperror.HandlerError) {
+	// Serialize provisioning and reconciliation. The store has no unique constraint
+	// on usernames or (user, team) pairs. Provider requests run outside the lock.
+	handler.oauthMu.Lock()
+	defer handler.oauthMu.Unlock()
+	user, err := handler.DataStore.User().UserByUsername(username)
+	if err != nil && !handler.DataStore.IsErrObjectNotFound(err) {
+		return nil, &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to retrieve a user with the specified username from the database", Err: err}
+	}
+
+	if user == nil && !settings.OAuthAutoCreateUsers {
+		return nil, &httperror.HandlerError{StatusCode: http.StatusForbidden, Message: "Account not created beforehand in Portainer and automatic user provisioning not enabled", Err: httperrors.ErrUnauthorized}
 	}
 
 	if user == nil {
@@ -94,24 +95,90 @@ func (handler *Handler) validateOAuth(w http.ResponseWriter, r *http.Request) *h
 
 		err = handler.DataStore.User().Create(user)
 		if err != nil {
-			return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to persist user inside the database", Err: err}
+			return nil, &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to persist user inside the database", Err: err}
 		}
 
-		if settings.OAuthSettings.DefaultTeamID != 0 {
+		if !settings.OAuthAutoMapTeamMemberships && settings.DefaultTeamID != 0 {
 			membership := &portainer.TeamMembership{
 				UserID: user.ID,
-				TeamID: settings.OAuthSettings.DefaultTeamID,
+				TeamID: settings.DefaultTeamID,
 				Role:   portainer.TeamMember,
 			}
 
 			err = handler.DataStore.TeamMembership().Create(membership)
 			if err != nil {
-				return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to persist team membership inside the database", Err: err}
+				return nil, &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to persist team membership inside the database", Err: err}
+			}
+		}
+	}
+
+	// Disabling mapping revokes previous OAuth grants on the next login too.
+	if err := handler.syncOAuthTeamMemberships(user.ID, desired); err != nil {
+		return nil, &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Unable to synchronize OAuth team memberships", Err: err}
+	}
+	return user, nil
+}
+
+// syncOAuthTeamMemberships revokes only grants made by this mapper. Legacy,
+// default and manually assigned memberships have no OAuth origin.
+func (handler *Handler) syncOAuthTeamMemberships(userID portainer.UserID, desired map[portainer.TeamID]bool) error {
+	// A deleted target must no longer match even if the user's groups are unchanged.
+	for teamID := range desired {
+		if _, err := handler.DataStore.Team().Team(teamID); err != nil {
+			if handler.DataStore.IsErrObjectNotFound(err) {
+				delete(desired, teamID)
+				continue
+			}
+			return err
+		}
+	}
+
+	store := handler.DataStore.TeamMembership()
+	memberships, err := store.TeamMembershipsByUserID(userID)
+	if err != nil {
+		return err
+	}
+
+	changed := false
+	defer func() {
+		if changed && handler.KubernetesTokenCacheManager != nil {
+			handler.KubernetesTokenCacheManager.RemoveUserFromCache(int(userID))
+		}
+	}()
+
+	for _, membership := range memberships {
+		origin := membership.OAuthOrigin
+		if origin != nil && (origin.UserID != userID || origin.TeamID != membership.TeamID || membership.Role != portainer.TeamMember) {
+			// A manual reassignment or promotion takes ownership of the grant.
+			membership.OAuthOrigin = nil
+			if err := store.UpdateTeamMembership(membership.ID, &membership); err != nil {
+				return err
 			}
 		}
 
+		if membership.OAuthOrigin != nil && !desired[membership.TeamID] {
+			if err := store.DeleteTeamMembership(membership.ID); err != nil {
+				return err
+			}
+			changed = true
+		}
+		delete(desired, membership.TeamID)
 	}
 
-	security.AuditIdentity(r, user.ID, user.Username, "OAuth")
-	return handler.writeToken(w, user, false)
+	for teamID := range desired {
+		membership := &portainer.TeamMembership{
+			UserID: userID,
+			TeamID: teamID,
+			Role:   portainer.TeamMember,
+			OAuthOrigin: &portainer.OAuthMembershipOrigin{
+				UserID: userID,
+				TeamID: teamID,
+			},
+		}
+		if err := store.Create(membership); err != nil {
+			return err
+		}
+		changed = true
+	}
+	return nil
 }

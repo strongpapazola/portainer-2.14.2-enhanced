@@ -37,10 +37,16 @@ export function ScriptTabs({
     return null;
   }
 
-  const { agentSecret, agentVersion } = agentDetails;
+  const { agentSecretConfigured, agentVersion } = agentDetails;
 
   const options = commands.map((c) => {
-    const cmd = c.command(agentVersion, edgeKey, values, edgeId, agentSecret);
+    const cmd = c.command(
+      agentVersion,
+      edgeKey,
+      values,
+      edgeId,
+      agentSecretConfigured
+    );
 
     return {
       id: c.id,
@@ -57,6 +63,13 @@ export function ScriptTabs({
   return (
     <div className="row">
       <div className="col-sm-12">
+        {agentSecretConfigured && (
+          <p className="text-muted small my-6">
+            Set the <code>AGENT_SECRET</code> environment variable in your shell
+            to the same value as on the Portainer server before running this
+            command. Use PowerShell on Windows.
+          </p>
+        )}
         <NavTabs
           selectedId={platform}
           options={options}

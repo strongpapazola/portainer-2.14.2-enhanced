@@ -15,13 +15,18 @@ import (
 	"github.com/felixge/httpsnoop"
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
-	"github.com/portainer/portainer/api/dataservices/auditlog"
 )
 
 type auditKey struct{}
 type requestEvent struct {
 	sync.Mutex
 	event portainer.AuditLog
+}
+
+// AuditSink receives already-sanitized audit events without blocking the HTTP
+// request path. Implementations must treat events as immutable snapshots.
+type AuditSink interface {
+	Publish(portainer.AuditLog)
 }
 
 // The outer request owns the event, even when a page performs parallel reads.
@@ -80,7 +85,7 @@ func auditPath(p string) string {
 	return "/api/" + strings.Join(parts, "/")
 }
 
-func AuditRequests(next http.Handler, store dataservices.AuditLogService) http.Handler {
+func AuditRequests(next http.Handler, store dataservices.AuditLogService, sink AuditSink) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		if !strings.HasPrefix(p, "/api/") {
@@ -127,6 +132,9 @@ func AuditRequests(next http.Handler, store dataservices.AuditLogService) http.H
 				if err := store.Create(&e); err != nil {
 					log.Printf("Cannot store audit event: %v", err)
 				}
+				if sink != nil {
+					sink.Publish(e)
+				}
 			})
 		}
 		defer func() {
@@ -155,7 +163,7 @@ func PruneAuditLogs(ctx context.Context, store dataservices.AuditLogService) {
 	ticker := time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {
-		if err := store.DeleteBefore(time.Now().Add(-auditlog.Retention).Unix()); err != nil {
+		if err := store.DeleteBefore(time.Now().Add(-store.Retention()).Unix()); err != nil {
 			log.Printf("Cannot prune audit events: %v", err)
 		}
 		select {

@@ -1,0 +1,101 @@
+<rd-header>
+  <rd-header-title title-text="Registry browser">
+    <button
+      type="button"
+      class="btn btn-link btn-xs"
+      title="Refresh registry"
+      aria-label="Refresh registry"
+      ng-if="$ctrl.registry"
+      ng-click="$ctrl.loadRepositories('reset')"
+      ng-disabled="$ctrl.busy"
+    >
+      <i class="fa fa-sync" aria-hidden="true"></i>
+    </button>
+  </rd-header-title>
+  <rd-header-content> <a ui-sref="portainer.registries">Registries</a> &gt; {{ $ctrl.registry.Name || 'Browse' }} </rd-header-content>
+</rd-header>
+
+<div ng-if="$ctrl.error" class="alert alert-danger" role="alert">{{ $ctrl.error }}</div>
+<p ng-if="$ctrl.busy" role="status" class="text-muted">Waiting for registry...</p>
+
+<div class="row break-all" ng-if="$ctrl.registry">
+  <div class="col-md-4">
+    <rd-widget>
+      <rd-widget-header icon="fa fa-folder" title-text="Repositories"></rd-widget-header>
+      <rd-widget-body>
+        <div class="list-group">
+          <button
+            type="button"
+            class="list-group-item"
+            ng-repeat="repository in $ctrl.repositories track by repository"
+            ng-class="{ active: repository === $ctrl.selectedRepository }"
+            ng-click="$ctrl.selectRepository(repository)"
+            ng-disabled="$ctrl.busy"
+            >{{ repository }}</button
+          >
+        </div>
+        <p ng-if="$ctrl.repositoryPage && !$ctrl.repositories.length" class="text-muted">No repositories found.</p>
+        <div class="flex flex-wrap items-center justify-between" ng-if="$ctrl.repositoryPage">
+          <button class="btn btn-default btn-sm" type="button" ng-disabled="$ctrl.busy || $ctrl.repositoryPage.cursors.length <= 1" ng-click="$ctrl.loadRepositories('previous')"
+            >Previous</button
+          >
+          <span class="space-left space-right">Page {{ $ctrl.repositoryPage.cursors.length }}</span>
+          <button class="btn btn-default btn-sm" type="button" ng-disabled="$ctrl.busy || !$ctrl.repositoryPage.next" ng-click="$ctrl.loadRepositories()">Next</button>
+        </div>
+      </rd-widget-body>
+    </rd-widget>
+  </div>
+
+  <div class="col-md-3" ng-if="$ctrl.selectedRepository">
+    <rd-widget>
+      <rd-widget-header icon="fa fa-tags" title-text="Tags"></rd-widget-header>
+      <rd-widget-body>
+        <p>{{ $ctrl.selectedRepository }}</p>
+        <div class="list-group">
+          <button
+            type="button"
+            class="list-group-item"
+            ng-repeat="tag in $ctrl.tags track by tag"
+            ng-class="{ active: tag === $ctrl.selectedTag }"
+            ng-click="$ctrl.selectTag(tag)"
+            ng-disabled="$ctrl.busy"
+            >{{ tag }}</button
+          >
+        </div>
+        <p ng-if="$ctrl.tagPage && !$ctrl.tags.length" class="text-muted">No tags found.</p>
+        <div class="flex flex-wrap items-center justify-between" ng-if="$ctrl.tagPage">
+          <button class="btn btn-default btn-sm" type="button" ng-disabled="$ctrl.busy || $ctrl.tagPage.cursors.length <= 1" ng-click="$ctrl.loadTags('previous')">Previous</button>
+          <span class="space-left space-right">Page {{ $ctrl.tagPage.cursors.length }}</span>
+          <button class="btn btn-default btn-sm" type="button" ng-disabled="$ctrl.busy || !$ctrl.tagPage.next" ng-click="$ctrl.loadTags()">Next</button>
+        </div>
+      </rd-widget-body>
+    </rd-widget>
+  </div>
+
+  <div class="col-md-5" ng-if="$ctrl.manifest">
+    <rd-widget>
+      <rd-widget-header icon="fa fa-file" title-text="Manifest"></rd-widget-header>
+      <rd-widget-body>
+        <dl>
+          <dt>Image</dt>
+          <dd>{{ $ctrl.selectedRepository }}:{{ $ctrl.selectedTag }}</dd>
+          <dt>Verified digest</dt>
+          <dd
+            ><code>{{ $ctrl.manifest.digest || 'Unavailable' }}</code></dd
+          >
+          <dt>Media type</dt>
+          <dd>{{ $ctrl.manifest.mediaType }}</dd>
+          <dt ng-if="$ctrl.manifest.manifests">Child manifests</dt>
+          <dd ng-if="$ctrl.manifest.manifests">{{ $ctrl.manifest.manifests }}</dd>
+          <dt ng-if="!$ctrl.manifest.manifests">Layers</dt>
+          <dd ng-if="!$ctrl.manifest.manifests">{{ $ctrl.manifest.layers }} ({{ $ctrl.manifest.size | number }} bytes)</dd>
+        </dl>
+        <p ng-if="$ctrl.manifest.canDelete" class="text-warning">Deleting this digest removes all tags in this repository that reference it.</p>
+        <p ng-if="!$ctrl.manifest.canDelete" class="text-muted">Digest deletion is unavailable for this manifest.</p>
+        <button type="button" class="btn btn-danger btn-sm" ng-click="$ctrl.deleteManifest()" ng-disabled="$ctrl.busy || !$ctrl.manifest.canDelete">
+          <i class="fa fa-trash-alt space-right" aria-hidden="true"></i>Delete digest
+        </button>
+      </rd-widget-body>
+    </rd-widget>
+  </div>
+</div>

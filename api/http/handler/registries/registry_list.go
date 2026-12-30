@@ -36,5 +36,8 @@ func (handler *Handler) registryList(w http.ResponseWriter, r *http.Request) *ht
 		return &httperror.HandlerError{http.StatusInternalServerError, "Unable to retrieve registries from the database", err}
 	}
 
+	for i := range registries {
+		hideFields(&registries[i], false)
+	}
 	return response.JSON(w, registries)
 }

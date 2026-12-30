@@ -1,4 +1,3 @@
-import _ from 'lodash-es';
 import { RegistryTypes } from 'Portainer/models/registryTypes';
 
 angular.module('portainer.app').controller('RegistriesController', [
@@ -13,10 +12,8 @@ angular.module('portainer.app').controller('RegistriesController', [
       actionInProgress: false,
     };
 
-    const nonBrowsableTypes = [RegistryTypes.ANONYMOUS, RegistryTypes.DOCKERHUB, RegistryTypes.QUAY];
-
     $scope.canBrowse = function (item) {
-      return !_.includes(nonBrowsableTypes, item.Type);
+      return item.Type === RegistryTypes.CUSTOM;
     };
 
     $scope.removeAction = function (selectedItems) {

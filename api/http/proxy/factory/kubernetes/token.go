@@ -2,12 +2,13 @@ package kubernetes
 
 import (
 	"errors"
-	"github.com/portainer/portainer/api/internal/authorization"
 	"io/ioutil"
 	"reflect"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
+	"github.com/portainer/portainer/api/internal/authorization"
+	"github.com/portainer/portainer/api/internal/endpointutils"
 )
 
 const defaultServiceAccountTokenFile = "/var/run/secrets/kubernetes.io/serviceaccount/token"
@@ -47,9 +48,16 @@ func (manager *tokenManager) GetAdminServiceAccountToken() string {
 }
 
 func (manager *tokenManager) GetUserServiceAccountToken(userID int, endpointID portainer.EndpointID) (string, error) {
+	// Console and deploy requests resolve roles outside the HTTP proxy.
+	if endpointID <= 0 || manager.tokenCache.endpointID != endpointID {
+		return "", errors.New("Kubernetes token cache belongs to another environment")
+	}
 	endpoint, err := manager.dataStore.Endpoint().Endpoint(endpointID)
 	if err != nil {
 		return "", err
+	}
+	if endpoint.ID != endpointID || !endpointutils.IsKubernetesEndpoint(endpoint) {
+		return "", errors.New("invalid Kubernetes environment")
 	}
 	group, err := manager.dataStore.EndpointGroup().EndpointGroup(endpoint.GroupID)
 	if err != nil {
@@ -82,10 +90,19 @@ func (manager *tokenManager) tokenForRoles(userID int, roles map[string]portaine
 	}
 	permissions := make(map[string]portainer.K8sNamespacePermission)
 	for ns, role := range roles {
-		if role.ID == 0 {
+		if role.ID == 0 || ns == "portainer" {
 			continue
 		}
-		permissions[ns] = portainer.K8sNamespacePermission{Edit: !authorization.Restricted(role.ID), Logs: role.Authorizations[authorization.KubernetesLogs], Scale: role.Authorizations[authorization.KubernetesScale]}
+		permissions[ns] = portainer.K8sNamespacePermission{
+			Edit:            !authorization.Restricted(role.ID),
+			Logs:            role.Authorizations[authorization.KubernetesLogs],
+			Scale:           role.Authorizations[authorization.KubernetesScale],
+			WorkloadCreate:  role.Authorizations[authorization.KubernetesWorkloadCreate],
+			WorkloadEdit:    role.Authorizations[authorization.KubernetesWorkloadEdit],
+			WorkloadDelete:  role.Authorizations[authorization.KubernetesWorkloadDelete],
+			WorkloadRestart: role.Authorizations[authorization.KubernetesWorkloadRestart],
+			PodExec:         role.Authorizations[authorization.KubernetesPodExec],
+		}
 	}
 	cache := manager.tokenCache
 	cache.mutex.Lock()
@@ -100,6 +117,10 @@ func (manager *tokenManager) tokenForRoles(userID int, roles map[string]portaine
 	token, err := manager.kubecli.GetServiceAccountBearerToken(userID)
 	if err != nil {
 		return "", err
+	}
+	// Agents treat a missing service account token as an administrator request.
+	if token == "" {
+		return "", errors.New("empty user service account token")
 	}
 	cache.permissions[userID] = permissions
 	cache.addToken(userID, token)

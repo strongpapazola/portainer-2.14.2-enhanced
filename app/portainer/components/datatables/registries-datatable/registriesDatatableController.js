@@ -1,4 +1,5 @@
-import { FeatureId } from '@/portainer/feature-flags/enums';
+import { FeatureId, FeatureState } from '@/portainer/feature-flags/enums';
+import { selectShow } from '@/portainer/feature-flags/feature-flags.service';
 import { PortainerEndpointTypes } from 'Portainer/models/endpoint/models';
 
 angular.module('portainer.docker').controller('RegistriesDatatableController', RegistriesDatatableController);
@@ -48,6 +49,7 @@ function RegistriesDatatableController($scope, $controller, $state, Authenticati
   this.$onInit = function () {
     this.limitedFeature = FeatureId.REGISTRY_MANAGEMENT;
     this.isAdmin = Authentication.isAdmin();
+    this.browserEnabled = selectShow(this.limitedFeature) === FeatureState.VISIBLE;
     this.setDefaults();
     this.prepareTableFromDataset();
 

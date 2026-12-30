@@ -2,10 +2,11 @@ package authorization
 
 import (
 	"errors"
+	"strings"
 
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/dataservices"
-	"strings"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 const (
@@ -51,6 +52,11 @@ func Roles() []portainer.Role {
 		if role.ID == Operator || !Restricted(role.ID) {
 			role.Authorizations[KubernetesScale] = true
 		}
+		if !Restricted(role.ID) {
+			for _, op := range []portainer.Authorization{KubernetesWorkloadCreate, KubernetesWorkloadEdit, KubernetesWorkloadDelete, KubernetesWorkloadRestart, KubernetesPodExec} {
+				role.Authorizations[op] = true
+			}
+		}
 		if Restricted(role.ID) {
 			for _, op := range []portainer.Authorization{portainer.OperationDockerSecretInspect, portainer.OperationDockerSecretList, portainer.OperationPortainerStackFile, portainer.OperationDockerContainerArchiveInfo, portainer.OperationDockerImageGet, portainer.OperationDockerImageGetAll, portainer.OperationPortainerWebhookList, portainer.EndpointResourcesAccess} {
 				delete(role.Authorizations, op)
@@ -65,8 +71,13 @@ func Restricted(role portainer.RoleID) bool {
 }
 
 const (
-	KubernetesLogs  portainer.Authorization = "KubernetesPodLogs"
-	KubernetesScale portainer.Authorization = "KubernetesWorkloadScale"
+	KubernetesLogs            portainer.Authorization = "KubernetesPodLogs"
+	KubernetesScale           portainer.Authorization = "KubernetesWorkloadScale"
+	KubernetesWorkloadCreate  portainer.Authorization = "KubernetesWorkloadCreate"
+	KubernetesWorkloadEdit    portainer.Authorization = "KubernetesWorkloadEdit"
+	KubernetesWorkloadDelete  portainer.Authorization = "KubernetesWorkloadDelete"
+	KubernetesWorkloadRestart portainer.Authorization = "KubernetesWorkloadRestart"
+	KubernetesPodExec         portainer.Authorization = "KubernetesPodExec"
 )
 
 var selectable = map[portainer.Authorization]bool{
@@ -75,6 +86,8 @@ var selectable = map[portainer.Authorization]bool{
 	portainer.OperationDockerContainerUnpause: true, portainer.OperationDockerContainerLogs: true,
 	portainer.OperationDockerServiceLogs: true, portainer.OperationDockerTaskLogs: true,
 	KubernetesLogs: true, KubernetesScale: true,
+	KubernetesWorkloadCreate: true, KubernetesWorkloadEdit: true, KubernetesWorkloadDelete: true,
+	KubernetesWorkloadRestart: true, KubernetesPodExec: true,
 }
 
 // Catalog is an immutable snapshot for one request. Never trust a stored
@@ -163,6 +176,13 @@ func Intersect(a, b portainer.Role) portainer.Role {
 			delete(a.Authorizations, op)
 		}
 	}
+	actions := make([]portainer.Authorization, 0, len(a.Actions))
+	for _, action := range a.Actions {
+		if a.Authorizations[action] {
+			actions = append(actions, action)
+		}
+	}
+	a.Actions = actions
 	return a
 }
 
@@ -205,7 +225,7 @@ func (c Catalog) NamespaceRoles(env portainer.Role, policies map[string]portaine
 	}
 	for ns, policy := range policies {
 		// This namespace contains the policy ConfigMap and Hub service accounts.
-		if ns == "portainer" {
+		if ns == "portainer" || len(validation.IsDNS1123Label(ns)) != 0 {
 			continue
 		}
 		ep := portainer.Endpoint{UserAccessPolicies: policy.UserAccessPolicies, TeamAccessPolicies: policy.TeamAccessPolicies}

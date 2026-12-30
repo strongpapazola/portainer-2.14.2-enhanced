@@ -18,7 +18,7 @@ export function SettingsViewModel(data) {
   this.HelmRepositoryURL = data.HelmRepositoryURL;
   this.TrustOnFirstConnect = data.TrustOnFirstConnect;
   this.EnforceEdgeID = data.EnforceEdgeID;
-  this.AgentSecret = data.AgentSecret;
+  this.AgentSecretConfigured = data.AgentSecretConfigured;
   this.EdgePortainerUrl = data.EdgePortainerUrl;
 }
 
@@ -76,6 +76,8 @@ export function OAuthSettingsViewModel(data) {
   this.DefaultTeamID = data.DefaultTeamID;
   this.SSO = data.SSO;
   this.LogoutURI = data.LogoutURI;
+  this.OAuthAutoMapTeamMemberships = !!data.OAuthAutoMapTeamMemberships;
+  this.TeamMemberships = data.TeamMemberships;
 }
 
 export function EdgeSettingsViewModel(data = {}) {

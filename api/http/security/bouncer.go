@@ -137,6 +137,12 @@ func (bouncer *RequestBouncer) AuthorizedEndpointOperation(r *http.Request, endp
 	}
 
 	role := catalog.Resolve(endpoint, group, tokenData.ID, memberships)
+	// A Kubernetes grant must never authorize writes or a pod console against
+	// another type of proxy, where namespace checks would be skipped.
+	if !endpointutils.IsKubernetesEndpoint(endpoint) && (strings.HasPrefix(r.URL.Path, "/websocket/pod") ||
+		strings.HasPrefix(r.URL.Path, "/websocket/kubernetes-shell") || kubernetesProxyPath.MatchString(r.URL.Path)) {
+		return httperrors.ErrEndpointAccessDenied
+	}
 	if !permits(role, endpoint.ID, r) {
 		return httperrors.ErrEndpointAccessDenied
 	}

@@ -133,38 +133,29 @@ func (service *Service) DeleteTeamMembership(ID portainer.TeamMembershipID) erro
 	return service.connection.DeleteObject(BucketName, identifier)
 }
 
-// DeleteTeamMembershipByUserID deletes all the TeamMembership object associated to a UserID.
+// DeleteTeamMembershipByUserID deletes all memberships for a user.
 func (service *Service) DeleteTeamMembershipByUserID(userID portainer.UserID) error {
-	return service.connection.DeleteAllObjects(
-		BucketName,
-		func(obj interface{}) (id int, ok bool) {
-			membership, ok := obj.(portainer.TeamMembership)
-			if !ok {
-				logrus.WithField("obj", obj).Errorf("Failed to convert to TeamMembership object")
-				//return fmt.Errorf("Failed to convert to TeamMembership object: %s", obj)
-				return -1, false
-			}
-			if membership.UserID == userID {
-				return int(membership.ID), true
-			}
-			return -1, false
-		})
+	memberships, err := service.TeamMembershipsByUserID(userID)
+	if err != nil {
+		return err
+	}
+	return service.deleteMemberships(memberships)
 }
 
-// DeleteTeamMembershipByTeamID deletes all the TeamMembership object associated to a TeamID.
+// DeleteTeamMembershipByTeamID deletes all memberships for a team.
 func (service *Service) DeleteTeamMembershipByTeamID(teamID portainer.TeamID) error {
-	return service.connection.DeleteAllObjects(
-		BucketName,
-		func(obj interface{}) (id int, ok bool) {
-			membership, ok := obj.(portainer.TeamMembership)
-			if !ok {
-				logrus.WithField("obj", obj).Errorf("Failed to convert to TeamMembership object")
-				//return fmt.Errorf("Failed to convert to TeamMembership object: %s", obj)
-				return -1, false
-			}
-			if membership.TeamID == teamID {
-				return int(membership.ID), true
-			}
-			return -1, false
-		})
+	memberships, err := service.TeamMembershipsByTeamID(teamID)
+	if err != nil {
+		return err
+	}
+	return service.deleteMemberships(memberships)
+}
+
+func (service *Service) deleteMemberships(memberships []portainer.TeamMembership) error {
+	for _, membership := range memberships {
+		if err := service.DeleteTeamMembership(membership.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }

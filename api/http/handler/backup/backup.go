@@ -42,6 +42,12 @@ func (h *Handler) backup(w http.ResponseWriter, r *http.Request) *httperror.Hand
 		return &httperror.HandlerError{StatusCode: http.StatusBadRequest, Message: "Invalid request payload", Err: err}
 	}
 
+	if h.s3 != nil && !h.s3.acquire() {
+		return &httperror.HandlerError{StatusCode: http.StatusConflict, Message: errBusy.Error()}
+	}
+	if h.s3 != nil {
+		defer h.s3.release()
+	}
 	archivePath, err := operations.CreateBackupArchive(payload.Password, h.gate, h.dataStore, h.filestorePath)
 	if err != nil {
 		return &httperror.HandlerError{StatusCode: http.StatusInternalServerError, Message: "Failed to create backup", Err: err}

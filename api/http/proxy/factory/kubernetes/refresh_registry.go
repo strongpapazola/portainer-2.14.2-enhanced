@@ -1,11 +1,17 @@
 package kubernetes
 
 import (
-	"github.com/portainer/portainer/api/internal/registryutils"
 	"net/http"
+
+	"github.com/portainer/portainer/api/http/security"
+	"github.com/portainer/portainer/api/internal/registryutils"
 )
 
 func (transport *baseTransport) refreshRegistry(request *http.Request, namespace string) (err error) {
+	// Workload permissions do not authorize a privileged registry Secret write.
+	if security.RestrictedNamespace(request.Context(), namespace) {
+		return nil
+	}
 	cli, err := transport.k8sClientFactory.GetKubeClient(transport.endpoint)
 	if err != nil {
 		return

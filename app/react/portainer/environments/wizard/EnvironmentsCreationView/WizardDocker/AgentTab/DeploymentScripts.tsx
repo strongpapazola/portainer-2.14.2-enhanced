@@ -4,6 +4,10 @@ import { CopyButton } from '@/portainer/components/Button/CopyButton';
 import { Code } from '@/portainer/components/Code';
 import { NavTabs } from '@/portainer/components/NavTabs/NavTabs';
 import { useAgentDetails } from '@/portainer/environments/queries/useAgentDetails';
+import {
+  linuxCommand,
+  winCommand,
+} from '@/portainer/views/endpoints/agentCommands';
 
 const deployments = [
   {
@@ -27,10 +31,10 @@ export function DeploymentScripts() {
     return null;
   }
 
-  const { agentVersion, agentSecret } = agentDetailsQuery;
+  const { agentVersion, agentSecretConfigured } = agentDetailsQuery;
 
   const options = deployments.map((c) => {
-    const code = c.command(agentVersion, agentSecret);
+    const code = c.command(agentVersion, agentSecretConfigured);
 
     return {
       id: c.id,
@@ -40,11 +44,20 @@ export function DeploymentScripts() {
   });
 
   return (
-    <NavTabs
-      options={options}
-      onSelect={(id: string) => setDeployType(id)}
-      selectedId={deployType}
-    />
+    <>
+      {agentSecretConfigured && (
+        <p className="text-muted small my-6">
+          Set the <code>AGENT_SECRET</code> environment variable in your shell
+          to the same value as on the Portainer server before running this
+          command. Use PowerShell 7 or later on Windows.
+        </p>
+      )}
+      <NavTabs
+        options={options}
+        onSelect={(id: string) => setDeployType(id)}
+        selectedId={deployType}
+      />
+    </>
   );
 }
 
@@ -62,43 +75,4 @@ function DeployCode({ code }: DeployCodeProps) {
       <CopyButton copyText={code}>Copy command</CopyButton>
     </>
   );
-}
-
-function linuxCommand(agentVersion: string, agentSecret: string) {
-  const secret =
-    agentSecret === '' ? '' : `\\\n  -e AGENT_SECRET=${agentSecret} `;
-
-  return `docker network create \\
---driver overlay \\
-  portainer_agent_network
-
-docker service create \\
-  --name portainer_agent \\
-  --network portainer_agent_network \\
-  -p 9001:9001/tcp ${secret}\\
-  --mode global \\
-  --constraint 'node.platform.os == linux' \\
-  --mount type=bind,src=//var/run/docker.sock,dst=/var/run/docker.sock \\
-  --mount type=bind,src=//var/lib/docker/volumes,dst=/var/lib/docker/volumes \\
-  portainer/agent:${agentVersion}
-`;
-}
-
-function winCommand(agentVersion: string, agentSecret: string) {
-  const secret =
-    agentSecret === '' ? '' : `\\\n  -e AGENT_SECRET=${agentSecret} `;
-
-  return `docker network create \\
---driver overlay \\
-  portainer_agent_network && \\
-docker service create \\
-  --name portainer_agent \\
-  --network portainer_agent_network \\
-  -p 9001:9001/tcp ${secret}\\
-  --mode global \\
-  --constraint 'node.platform.os == windows' \\
-  --mount type=npipe,src=\\\\.\\pipe\\docker_engine,dst=\\\\.\\pipe\\docker_engine \\
-  --mount type=bind,src=C:\\ProgramData\\docker\\volumes,dst=C:\\ProgramData\\docker\\volumes \\
-  portainer/agent:${agentVersion}
-`;
 }

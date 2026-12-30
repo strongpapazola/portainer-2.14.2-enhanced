@@ -402,6 +402,16 @@ angular
         },
       };
 
+      var registryBrowser = {
+        name: 'portainer.registries.registry.browser',
+        url: '/browse',
+        views: {
+          'content@': {
+            component: 'registryBrowser',
+          },
+        },
+      };
+
       const registryCreation = {
         name: 'portainer.registries.new',
         url: '/new',
@@ -526,6 +536,7 @@ angular
       $stateRegistryProvider.register(initAdmin);
       $stateRegistryProvider.register(registries);
       $stateRegistryProvider.register(registry);
+      $stateRegistryProvider.register(registryBrowser);
       $stateRegistryProvider.register(registryCreation);
       $stateRegistryProvider.register(settings);
       $stateRegistryProvider.register(settingsAuthentication);

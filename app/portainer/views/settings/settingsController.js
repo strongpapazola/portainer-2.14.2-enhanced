@@ -2,6 +2,7 @@ import angular from 'angular';
 
 import { buildOption } from '@/portainer/components/BoxSelector';
 import { FeatureId } from '@/portainer/feature-flags/enums';
+import { isLimitedToBE } from '@/portainer/feature-flags/feature-flags.service';
 
 angular.module('portainer.app').controller('SettingsController', [
   '$scope',
@@ -11,9 +12,10 @@ angular.module('portainer.app').controller('SettingsController', [
   'StateManager',
   'BackupService',
   'FileSaver',
+  'Authentication',
+  '$timeout',
   'Blob',
-  function ($scope, $state, Notifications, SettingsService, StateManager, BackupService, FileSaver) {
-    $scope.s3BackupFeatureId = FeatureId.S3_BACKUP_SETTING;
+  function ($scope, $state, Notifications, SettingsService, StateManager, BackupService, FileSaver, Authentication, $timeout) {
     $scope.backupOptions = [
       buildOption('backup_file', 'fa fa-download', 'Download backup file', '', 'file'),
       buildOption('backup_s3', 'fa fa-upload', 'Store in S3', 'Define a cron schedule', 's3', FeatureId.S3_BACKUP_SETTING),
@@ -45,7 +47,8 @@ angular.module('portainer.app').controller('SettingsController', [
         },
       ],
       backupInProgress: false,
-      featureLimited: false,
+      canBackUp: Authentication.isAdmin(),
+      s3Limited: isLimitedToBE(FeatureId.S3_BACKUP_SETTING),
       showHTTPS: !window.ddExtension,
     };
 
@@ -79,9 +82,76 @@ angular.module('portainer.app').controller('SettingsController', [
       });
     };
 
-    $scope.onBackupOptionsChange = function (type, limited) {
+    let poll;
+    let destroyed = false;
+    $scope.$on('$destroy', () => {
+      destroyed = true;
+      $timeout.cancel(poll);
+    });
+
+    $scope.onBackupOptionsChange = function (type) {
+      $timeout.cancel(poll);
       $scope.formValues.backupFormType = type;
-      $scope.state.featureLimited = limited;
+      if (type === $scope.BACKUP_FORM_TYPES.S3 && !$scope.state.s3Limited && !$scope.state.isDemo && $scope.state.canBackUp) {
+        loadS3Settings(true);
+      }
+    };
+
+    function showS3Status(data, resetForm) {
+      $timeout.cancel(poll);
+      $scope.s3 = data;
+      if (resetForm) {
+        $scope.formValues.scheduleAutomaticBackups = data.Enabled;
+        $scope.formValues.cronRule = data.Cron || '0 2 * * *';
+      }
+      if (data.Running && !destroyed && $scope.formValues.backupFormType === $scope.BACKUP_FORM_TYPES.S3) {
+        poll = $timeout(() => loadS3Settings(false), 2000);
+      }
+    }
+
+    function loadS3Settings(resetForm) {
+      $timeout.cancel(poll);
+      $scope.state.loadingS3 = true;
+      return BackupService.getS3Settings()
+        .then((data) => showS3Status(data, resetForm))
+        .catch((err) => {
+          $scope.s3 = null;
+          Notifications.error('Failure', err, 'Unable to retrieve S3 backup status');
+        })
+        .finally(() => {
+          $scope.state.loadingS3 = false;
+        });
+    }
+
+    $scope.refreshS3 = () => loadS3Settings(!$scope.s3);
+
+    $scope.saveS3BackupSettings = function () {
+      const enabled = $scope.formValues.scheduleAutomaticBackups;
+      $timeout.cancel(poll);
+      $scope.state.savingS3 = true;
+      return BackupService.saveS3Settings({ Enabled: enabled, Cron: enabled ? $scope.formValues.cronRule : '' })
+        .then((data) => {
+          showS3Status(data, true);
+          Notifications.success('S3 backup schedule updated');
+        })
+        .catch((err) => {
+          Notifications.error('Failure', err.err || err, 'Unable to save S3 backup schedule');
+          return loadS3Settings(false);
+        })
+        .finally(() => {
+          $scope.state.savingS3 = false;
+        });
+    };
+
+    $scope.exportBackup = function () {
+      $scope.state.savingS3 = true;
+      return BackupService.exportBackup({})
+        .then(() => Notifications.success('S3 backup started'))
+        .catch((err) => Notifications.error('Failure', err.err || err, 'Unable to start S3 backup'))
+        .finally(() => {
+          $scope.state.savingS3 = false;
+          return loadS3Settings(false);
+        });
     };
 
     $scope.removeFilteredContainerLabel = function (index) {

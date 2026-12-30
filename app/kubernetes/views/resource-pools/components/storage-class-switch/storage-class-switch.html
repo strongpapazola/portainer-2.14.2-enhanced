@@ -1,9 +1,9 @@
 <div class="form-group">
-  <div class="col-sm-2">
+  <div class="col-sm-12">
     <por-switch-field
-      data-cy="'k8sNamespaceCreate-enableQuotaToggle'"
-      label="'Enable quota'"
-      name="'k8s-resourcepool-storagequota'"
+      data-cy="'k8sNamespaceCreate-enableQuotaToggle-' + $ctrl.name"
+      label="$ctrl.name + ' quota'"
+      name="'k8s-resourcepool-storagequota-' + $ctrl.name"
       feature-id="$ctrl.featureId"
       checked="$ctrl.value"
       on-change="($ctrl.handleChange)"

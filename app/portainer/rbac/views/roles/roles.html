@@ -27,14 +27,25 @@
                 <input id="role-description" class="form-control" ng-model="$ctrl.draft.description" maxlength="512" placeholder="What should this role be used for?" />
               </div>
             </div>
-            <p>Every custom role can read assigned resources. Select extra permissions below. Shell access, raw secrets and administrative changes stay blocked.</p>
+            <p>Every custom role can read assigned resources. Namespace roles can only narrow environment permissions. Direct Secret access and the kubectl shell stay blocked.</p>
             <div class="row">
               <div class="col-sm-6 form-group" ng-repeat="group in $ctrl.groups">
                 <strong>{{ group.name }}</strong>
                 <div class="checkbox" ng-repeat="action in group.actions">
                   <label><input type="checkbox" ng-model="$ctrl.draft.actions[action[0]]" /> {{ action[1] }}</label>
                 </div>
+                <p class="help-block" ng-if="group.name === 'Kubernetes'">
+                  Workload permissions cover deployments, stateful sets, daemon sets, replica sets, jobs and cron jobs. Redeploy evicts managed pods and can interrupt service.
+                </p>
               </div>
+            </div>
+            <div
+              class="alert alert-warning"
+              role="alert"
+              ng-if="$ctrl.draft.actions.KubernetesWorkloadCreate || $ctrl.draft.actions.KubernetesWorkloadEdit || $ctrl.draft.actions.KubernetesPodExec"
+            >
+              <strong>Grant only to trusted users.</strong> Creating or editing workloads and opening a pod console can run arbitrary code, expose mounted secrets and use a pod's
+              service account. Privileged pods can also expose the host.
             </div>
             <div ng-if="!$ctrl.confirmDelete">
               <button class="btn btn-primary btn-sm" type="submit" ng-disabled="roleForm.$invalid">Save role</button>

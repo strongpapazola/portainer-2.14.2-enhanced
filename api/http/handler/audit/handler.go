@@ -21,10 +21,13 @@ import (
 type Handler struct {
 	*mux.Router
 	store dataservices.AuditLogService
+	Loki  *security.LokiAuditExporter
 }
 type listResponse struct {
-	Logs       []portainer.AuditLog `json:"logs"`
-	TotalCount int                  `json:"totalCount"`
+	Logs          []portainer.AuditLog `json:"logs"`
+	TotalCount    int                  `json:"totalCount"`
+	RetentionDays int                  `json:"retentionDays"`
+	Loki          *security.LokiStatus `json:"loki,omitempty"`
 }
 
 func NewHandler(bouncer *security.RequestBouncer, dataStore dataservices.DataStore) *Handler {
@@ -95,7 +98,11 @@ func (handler *Handler) list(w http.ResponseWriter, r *http.Request) *httperror.
 	if end > total {
 		end = total
 	}
-	return response.JSON(w, listResponse{Logs: filtered[start:end], TotalCount: int(total)})
+	return response.JSON(w, listResponse{
+		Logs: filtered[start:end], TotalCount: int(total),
+		RetentionDays: int(handler.store.Retention() / (24 * time.Hour)),
+		Loki:          handler.Loki.Status(),
+	})
 }
 
 func writeCSV(w http.ResponseWriter, events []portainer.AuditLog) {

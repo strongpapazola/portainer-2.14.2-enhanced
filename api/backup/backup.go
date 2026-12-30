@@ -2,21 +2,21 @@ package backup
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"time"
 
+	"filippo.io/age"
 	"github.com/pkg/errors"
 	"github.com/portainer/portainer/api/archive"
-	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/dataservices"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/http/offlinegate"
 	"github.com/sirupsen/logrus"
 )
-
-const rwxr__r__ os.FileMode = 0744
 
 var filesToBackup = []string{
 	"certs",
@@ -31,15 +31,45 @@ var filesToBackup = []string{
 	"tls",
 }
 
-// Creates a tar.gz system archive and encrypts it if password is not empty. Returns a path to the archive file.
+var errSecretFile = errors.New("cannot safely exclude a runtime secret from the backup")
+
+// CreateBackupArchive returns a tar.gz archive, encrypted if password is set.
 func CreateBackupArchive(password string, gate *offlinegate.OfflineGate, datastore dataservices.DataStore, filestorePath string) (string, error) {
+	return createBackupArchive(password, gate, datastore, filestorePath)
+}
+
+func createBackupArchive(password string, gate *offlinegate.OfflineGate, datastore dataservices.DataStore, filestorePath string, secrets ...os.FileInfo) (string, error) {
+	// Protect both local downloads and S3 uploads, including a rotated S3 file.
+	for _, name := range []string{os.Getenv(s3ConfigEnv), strings.TrimSpace(os.Getenv("PORTAINER_AUDIT_LOKI_BEARER_TOKEN_FILE"))} {
+		if name == "" {
+			continue
+		}
+		info, err := os.Stat(name)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", errSecretFile
+		}
+		secrets = append(secrets, info)
+	}
 	unlock := gate.Lock()
 	defer unlock()
 
-	backupDirPath := filepath.Join(filestorePath, "backup", time.Now().Format("2006-01-02_15-04-05"))
-	if err := os.MkdirAll(backupDirPath, rwxr__r__); err != nil {
+	parent := filepath.Join(filestorePath, "backup")
+	if err := os.MkdirAll(parent, 0700); err != nil {
 		return "", errors.Wrap(err, "Failed to create backup dir")
 	}
+	backupDirPath, err := os.MkdirTemp(parent, time.Now().Format("2006-01-02_15-04-05_"))
+	if err != nil {
+		return "", errors.Wrap(err, "Failed to create backup dir")
+	}
+	complete := false
+	defer func() {
+		if !complete {
+			os.RemoveAll(backupDirPath)
+		}
+	}()
 
 	{
 		// new export
@@ -58,7 +88,7 @@ func CreateBackupArchive(password string, gate *offlinegate.OfflineGate, datasto
 	}
 
 	for _, filename := range filesToBackup {
-		err := filesystem.CopyPath(filepath.Join(filestorePath, filename), backupDirPath)
+		err := copyBackupPath(filepath.Join(filestorePath, filename), backupDirPath, secrets)
 		if err != nil {
 			return "", errors.Wrap(err, "Failed to create backup file")
 		}
@@ -76,15 +106,66 @@ func CreateBackupArchive(password string, gate *offlinegate.OfflineGate, datasto
 		}
 	}
 
+	complete = true
 	return archivePath, nil
 }
 
+// Check the opened file, including bind mounts and hard links to the runtime secret.
+func copyBackupPath(src, dst string, secrets []os.FileInfo) error {
+	if len(secrets) == 0 {
+		return filesystem.CopyPath(src, dst)
+	}
+	return filepath.Walk(src, func(name string, info os.FileInfo, err error) error {
+		if err != nil {
+			if name == src && os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		in, err := os.Open(name)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		actual, err := in.Stat()
+		if err != nil || !os.SameFile(actual, info) {
+			return errSecretFile
+		}
+		for _, secret := range secrets {
+			if os.SameFile(actual, secret) {
+				return errSecretFile
+			}
+		}
+		relative, err := filepath.Rel(filepath.Dir(src), name)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, relative)
+		if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+			return err
+		}
+		out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			out.Close()
+			return err
+		}
+		return out.Close()
+	})
+}
+
 func backupDb(backupDirPath string, datastore dataservices.DataStore) error {
-	backupWriter, err := os.Create(filepath.Join(backupDirPath, "portainer.db"))
+	backupWriter, err := os.Create(filepath.Join(backupDirPath, datastore.GetDatabaseFileName()))
 	if err != nil {
 		return err
 	}
 	if err = datastore.BackupTo(backupWriter); err != nil {
+		backupWriter.Close()
 		return err
 	}
 	return backupWriter.Close()
@@ -103,7 +184,27 @@ func encrypt(path string, passphrase string) (string, error) {
 		return "", err
 	}
 
-	err = crypto.AesEncrypt(in, out, []byte(passphrase))
+	err = encryptArchive(in, out, passphrase)
+	closeErr := out.Close()
+	if err != nil {
+		return "", err
+	}
+	return outFileName, closeErr
+}
 
-	return outFileName, err
+func encryptArchive(in io.Reader, out io.Writer, passphrase string) error {
+	recipient, err := age.NewScryptRecipient(passphrase)
+	if err != nil {
+		return err
+	}
+	// Bound scrypt memory to 64 MiB on small Hub instances.
+	recipient.SetWorkFactor(16)
+	writer, err := age.Encrypt(out, recipient)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(writer, in); err != nil {
+		return err
+	}
+	return writer.Close()
 }

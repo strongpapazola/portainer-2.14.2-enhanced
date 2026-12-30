@@ -19,6 +19,10 @@ angular.module('portainer.app').factory('RegistryService', [
       deleteRegistry,
       updateRegistry,
       configureRegistry,
+      repositories,
+      tags,
+      manifest,
+      deleteManifest,
       createRegistry,
       createGitlabRegistries,
       retrievePorRegistryModelFromRepository,
@@ -77,6 +81,22 @@ angular.module('portainer.app').factory('RegistryService', [
 
     function configureRegistry(id, registryManagementConfigurationModel) {
       return FileUploadService.configureRegistry(id, registryManagementConfigurationModel);
+    }
+
+    function repositories(id, { limit, last }) {
+      return Registries.repositories({ id, limit, last }).$promise;
+    }
+
+    function tags(id, repository, { limit, last }) {
+      return Registries.tags({ id, repository, limit, last }).$promise;
+    }
+
+    function manifest(id, repository, tag) {
+      return Registries.manifest({ id, repository, tag }).$promise;
+    }
+
+    function deleteManifest(id, repository, tag, digest) {
+      return Registries.deleteManifest({ id, repository, tag, digest, confirm: true }).$promise;
     }
 
     function createRegistry(model) {

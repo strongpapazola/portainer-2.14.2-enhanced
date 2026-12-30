@@ -20,6 +20,7 @@ type (
 		MigrateData() error
 		Rollback(force bool) error
 		CheckCurrentEdition() error
+		GetDatabaseFileName() string
 		BackupTo(w io.Writer) error
 		Export(filename string) (err error)
 		IsErrObjectNotFound(err error) bool
@@ -187,6 +188,7 @@ type (
 
 	// AuditLogService persists bounded security audit records.
 	AuditLogService interface {
+		Retention() time.Duration
 		AuditLogs() ([]portainer.AuditLog, error)
 		Create(log *portainer.AuditLog) error
 		DeleteBefore(timestamp int64) error

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAuditOnlyExternalRequestMetadata(t *testing.T) {
@@ -19,7 +20,7 @@ func TestAuditOnlyExternalRequestMetadata(t *testing.T) {
 		AuditIdentity(r, 7, "user", "")
 		AuditIdentity(r.Clone(r.Context()), 8, "nested", "")
 		w.WriteHeader(403)
-	}), store.AuditLog())
+	}), store.AuditLog(), nil)
 	for _, url := range []string{"/api/endpoints/29/kubernetes/portainer/page?token=hidden", "/api/webhooks/hidden", "/api/stacks/webhooks/hidden", "/api/auth", "/api/auth/logout", "/api/auth/oauth/validate"} {
 		req := httptest.NewRequest("POST", url, strings.NewReader("hidden"))
 		req.Header.Set("Authorization", "Bearer hidden")
@@ -43,4 +44,31 @@ func TestAuditOnlyExternalRequestMetadata(t *testing.T) {
 	require.Equal(t, "login", logs[3].Action)
 	require.Equal(t, "logout", logs[4].Action)
 	require.Equal(t, "login", logs[5].Action)
+}
+
+type recordingAuditSink struct {
+	events chan portainer.AuditLog
+}
+
+func (s *recordingAuditSink) Publish(event portainer.AuditLog) {
+	s.events <- event
+}
+
+func TestAuditSinkReceivesSanitizedPersistedEvent(t *testing.T) {
+	_, store, cleanup := datastore.MustNewTestStore(true, false)
+	defer cleanup()
+	sink := &recordingAuditSink{events: make(chan portainer.AuditLog, 1)}
+	h := AuditRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		AuditIdentity(r, 7, "user\nname", "Internal")
+		w.WriteHeader(http.StatusForbidden)
+	}), store.AuditLog(), sink)
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/example", nil))
+	select {
+	case event := <-sink.events:
+		require.Equal(t, "username", event.Username)
+		require.Equal(t, "Internal", event.Context)
+		require.Equal(t, http.StatusForbidden, event.Status)
+	case <-time.After(time.Second):
+		t.Fatal("audit sink did not receive event")
+	}
 }

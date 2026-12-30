@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"filippo.io/age"
 	"github.com/docker/docker/pkg/ioutils"
 	"github.com/portainer/portainer/api/adminmonitor"
-	"github.com/portainer/portainer/api/crypto"
 	"github.com/portainer/portainer/api/demo"
 	"github.com/portainer/portainer/api/http/offlinegate"
 	i "github.com/portainer/portainer/api/internal/testhelpers"
@@ -96,7 +96,11 @@ func Test_backupHandlerWithPassword_shouldCreateEncryptedATarballArchive(t *test
 	tmpdir, _ := ioutils.TempDir("", "backup")
 	defer os.RemoveAll(tmpdir)
 
-	dr, err := crypto.AesDecrypt(bytes.NewReader(body), []byte("secret"))
+	identity, err := age.NewScryptIdentity("secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dr, err := age.Decrypt(bytes.NewReader(body), identity)
 	if err != nil {
 		t.Fatal("Failed to decrypt archive")
 	}

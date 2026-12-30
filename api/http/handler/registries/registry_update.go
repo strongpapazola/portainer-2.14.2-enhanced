@@ -106,6 +106,19 @@ func (handler *Handler) registryUpdate(w http.ResponseWriter, r *http.Request) *
 	}
 
 	shouldUpdateSecrets := false
+	if registry.Type == portainer.CustomRegistry && payload.URL != nil && *payload.URL != registry.URL {
+		// Never move management credentials, client certificates or a stored
+		// password to a new destination, including scheme or base path changes.
+		auth := registry.Authentication
+		if payload.Authentication != nil {
+			auth = *payload.Authentication
+		}
+		if auth && (payload.Authentication == nil || payload.Username == nil || *payload.Username == "" || payload.Password == nil || *payload.Password == "") {
+			return registryError(http.StatusBadRequest, "Re-enter registry credentials or disable authentication when changing the registry URL")
+		}
+		registry.ManagementConfiguration = nil
+		registry.Username, registry.Password = "", ""
+	}
 
 	if payload.Authentication != nil {
 		shouldUpdateSecrets = shouldUpdateSecrets || (registry.Authentication != *payload.Authentication)
@@ -179,7 +192,9 @@ func (handler *Handler) registryUpdate(w http.ResponseWriter, r *http.Request) *
 		return &httperror.HandlerError{http.StatusInternalServerError, "Unable to persist registry changes inside the database", err}
 	}
 
-	return response.JSON(w, registry)
+	result := *registry
+	hideFields(&result, false)
+	return response.JSON(w, result)
 }
 
 func (handler *Handler) updateEndpointRegistryAccess(endpoint *portainer.Endpoint, registry *portainer.Registry, endpointAccess portainer.RegistryAccessPolicies) error {

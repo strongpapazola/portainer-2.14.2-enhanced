@@ -85,11 +85,15 @@
               </td>
               <td>
                 <a ng-if="$ctrl.canManageAccess(item)" ng-click="$ctrl.redirectToManageAccess(item)"> <i class="fa fa-users" aria-hidden="true"></i> Manage access </a>
-                <be-feature-indicator feature="$ctrl.limitedFeature" ng-if="$ctrl.canBrowse(item)">
-                  <span class="text-muted space-left" style="padding-right: 5px"> <i class="fa fa-search" aria-hidden="true"></i> Browse</span>
-                </be-feature-indicator>
-
-                <span ng-if="!$ctrl.canBrowse(item) && !$ctrl.canManageAccess(item)"> - </span>
+                <span ng-if="$ctrl.isAdmin && $ctrl.canBrowse(item)">
+                  <a ng-if="$ctrl.browserEnabled" class="space-left" ui-sref="portainer.registries.registry.browser({ id: item.Id })">
+                    <i class="fa fa-search" aria-hidden="true"></i> Browse
+                  </a>
+                  <be-feature-indicator ng-if="!$ctrl.browserEnabled" feature="$ctrl.limitedFeature">
+                    <span class="text-muted space-left"><i class="fa fa-search" aria-hidden="true"></i> Browse</span>
+                  </be-feature-indicator>
+                </span>
+                <span ng-if="(!$ctrl.isAdmin || !$ctrl.canBrowse(item)) && !$ctrl.canManageAccess(item)"> - </span>
               </td>
             </tr>
             <tr ng-if="!$ctrl.dataset">

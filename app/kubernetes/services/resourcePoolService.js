@@ -3,6 +3,11 @@ import _ from 'lodash-es';
 import angular from 'angular';
 import KubernetesResourcePoolConverter from 'Kubernetes/converters/resourcePool';
 import KubernetesResourceQuotaHelper from 'Kubernetes/helpers/resourceQuotaHelper';
+import KubernetesNamespaceHelper from 'Kubernetes/helpers/namespaceHelper';
+
+function validNamespace(name) {
+  return typeof name === 'string' && /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(name);
+}
 
 /* @ngInject */
 export function KubernetesResourcePoolService(
@@ -11,7 +16,8 @@ export function KubernetesResourcePoolService(
   KubernetesNamespaceService,
   KubernetesResourceQuotaService,
   KubernetesIngressService,
-  KubernetesPortainerNamespaces
+  KubernetesPortainerNamespaces,
+  Authentication
 ) {
   return {
     get,
@@ -58,6 +64,9 @@ export function KubernetesResourcePoolService(
 
   function create(formValues) {
     return $async(async () => {
+      if (!Authentication.isAdmin() || !validNamespace(formValues.Name) || formValues.Name.startsWith('kube-')) {
+        throw new Error('Namespace creation is not allowed');
+      }
       const [namespace, quota, ingresses, registries] = KubernetesResourcePoolConverter.formValuesToResourcePool(formValues);
       await KubernetesNamespaceService.create(namespace);
 
@@ -75,10 +84,18 @@ export function KubernetesResourcePoolService(
 
   function patch(oldFormValues, newFormValues) {
     return $async(async () => {
+      if (!Authentication.isAdmin() || !validNamespace(oldFormValues.Name) || oldFormValues.Name !== newFormValues.Name || oldFormValues.EndpointId !== newFormValues.EndpointId) {
+        throw new Error('Namespace update is not allowed');
+      }
       const [, oldQuota, oldIngresses, oldRegistries] = KubernetesResourcePoolConverter.formValuesToResourcePool(oldFormValues);
       const [, newQuota, newIngresses, newRegistries] = KubernetesResourcePoolConverter.formValuesToResourcePool(newFormValues);
 
-      if (oldQuota && newQuota) {
+      const name = oldFormValues.Name;
+      if (oldFormValues.IsSystem || KubernetesNamespaceHelper.isSystemNamespace(name) || KubernetesNamespaceHelper.isDefaultNamespace(name)) {
+        if (!_.isEqual(oldQuota, newQuota)) {
+          throw new Error('Cannot change quotas in protected namespaces');
+        }
+      } else if (oldQuota && newQuota) {
         await KubernetesResourceQuotaService.patch(oldQuota, newQuota);
       } else if (!oldQuota && newQuota) {
         await KubernetesResourceQuotaService.create(newQuota);

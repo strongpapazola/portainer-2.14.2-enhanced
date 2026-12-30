@@ -3,6 +3,7 @@ package security
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"strconv"
@@ -29,16 +30,23 @@ func (g environmentGrant) allowsKubernetes(r *http.Request, store dataservices.D
 		return false
 	}
 	p = strings.TrimSuffix(p, "/")
-	q := r.URL.Query()
-	if len(q["namespace"]) > 1 {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || len(q["namespace"]) > 1 || len(q["endpointId"]) > 1 ||
+		(q.Has("endpointId") && q.Get("endpointId") != strconv.Itoa(int(g.endpoint))) {
 		return false
+	}
+	// Target selection and impersonation must not override this grant.
+	for key := range r.Header {
+		if strings.HasPrefix(strings.ToLower(key), "impersonate-") || strings.EqualFold(key, portainer.PortainerAgentTargetHeader) {
+			return false
+		}
 	}
 	ns := q.Get("namespace")
 	read := r.Method == http.MethodGet || r.Method == http.MethodHead
 	switch {
 	case strings.HasPrefix(p, "/websocket/"):
 		// An unscoped kubectl shell could use the service account outside the Hub.
-		return p == "/websocket/pod" && !authorization.Restricted(g.namespaces[ns].ID)
+		return p == "/websocket/pod" && permits(g.namespaces[ns], g.endpoint, r)
 	case p == "/stacks":
 		// Creation checks the decoded namespace before deployment.
 		return r.Method == http.MethodPost && !authorization.Restricted(g.role.ID)
@@ -91,6 +99,9 @@ func (g environmentGrant) allowsKubernetes(r *http.Request, store dataservices.D
 		return permits(g.namespaces[ns], g.endpoint, r)
 	}
 	if m := namespaced.FindStringSubmatch(target); m != nil {
+		if q.Has("namespace") && ns != m[1] {
+			return false
+		}
 		return permits(g.namespaces[m[1]], g.endpoint, r)
 	}
 	// Deny cross-namespace collections, proxy tunnels and unknown cluster APIs.

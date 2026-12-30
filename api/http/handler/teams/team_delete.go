@@ -47,27 +47,50 @@ func (handler *Handler) teamDelete(w http.ResponseWriter, r *http.Request) *http
 		return &httperror.HandlerError{http.StatusInternalServerError, "Unable to delete associated team memberships from the database", err}
 	}
 
-	// update default team if deleted team was default
-	err = handler.updateDefaultTeamIfDeleted(portainer.TeamID(teamID))
+	err = handler.removeTeamFromOAuthSettings(portainer.TeamID(teamID))
 	if err != nil {
-		return &httperror.HandlerError{http.StatusInternalServerError, "Unable to reset default team", err}
+		return &httperror.HandlerError{http.StatusInternalServerError, "Unable to remove the team from OAuth settings", err}
 	}
 
 	return response.Empty(w)
 }
 
-// updateDefaultTeamIfDeleted resets the default team to nil if default team was the deleted team
-func (handler *Handler) updateDefaultTeamIfDeleted(teamID portainer.TeamID) error {
+func (handler *Handler) removeTeamFromOAuthSettings(teamID portainer.TeamID) error {
 	settings, err := handler.DataStore.Settings().Settings()
 	if err != nil {
 		return errors.Wrap(err, "failed to fetch settings")
 	}
 
-	if teamID != settings.OAuthSettings.DefaultTeamID {
+	config := &settings.OAuthSettings
+	changed := config.DefaultTeamID == teamID
+	if changed {
+		config.DefaultTeamID = 0
+	}
+
+	if config.TeamMemberships != nil {
+		mappings := config.TeamMemberships.OAuthClaimMappings
+		remaining := mappings[:0]
+		for _, mapping := range mappings {
+			if mapping.Team != teamID {
+				remaining = append(remaining, mapping)
+			}
+		}
+		if len(remaining) != len(mappings) {
+			config.TeamMemberships.OAuthClaimMappings = remaining
+			changed = true
+
+			// Mapping requires a rule. Disabling it must not activate a dormant default.
+			if config.OAuthAutoMapTeamMemberships && len(remaining) == 0 {
+				config.OAuthAutoMapTeamMemberships = false
+				config.DefaultTeamID = 0
+			}
+		}
+	}
+
+	if !changed {
 		return nil
 	}
 
-	settings.OAuthSettings.DefaultTeamID = 0
 	err = handler.DataStore.Settings().UpdateSettings(settings)
 	return errors.Wrap(err, "failed to update settings")
 }

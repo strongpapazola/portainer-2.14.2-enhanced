@@ -29,6 +29,30 @@ func namespaceRules(p portainer.K8sNamespacePermission) []rbac.PolicyRule {
 	if p.Scale {
 		rules = append(rules, rbac.PolicyRule{APIGroups: []string{"apps"}, Resources: []string{"deployments/scale", "replicasets/scale", "statefulsets/scale"}, Verbs: []string{"update", "patch"}})
 	}
+	var verbs []string
+	if p.WorkloadCreate {
+		verbs = append(verbs, "create")
+	}
+	if p.WorkloadEdit {
+		verbs = append(verbs, "update", "patch")
+	}
+	if p.WorkloadDelete {
+		verbs = append(verbs, "delete")
+	}
+	if len(verbs) != 0 {
+		rules = append(rules,
+			rbac.PolicyRule{APIGroups: []string{"apps"}, Resources: []string{"deployments", "daemonsets", "statefulsets", "replicasets"}, Verbs: verbs},
+			rbac.PolicyRule{APIGroups: []string{"batch"}, Resources: []string{"jobs", "cronjobs"}, Verbs: verbs},
+		)
+	}
+	if p.WorkloadRestart {
+		// Native eviction is sufficient for Redeploy. Never grant pod deletion.
+		rules = append(rules, rbac.PolicyRule{APIGroups: []string{""}, Resources: []string{"pods/eviction"}, Verbs: []string{"create"}})
+	}
+	if p.PodExec {
+		// The console uses POST via SPDY. Raw upgrades stay blocked at the Hub.
+		rules = append(rules, rbac.PolicyRule{APIGroups: []string{""}, Resources: []string{"pods/exec"}, Verbs: []string{"create"}})
+	}
 	return rules
 }
 

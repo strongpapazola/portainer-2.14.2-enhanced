@@ -1,5 +1,6 @@
 import _ from 'lodash';
 
+import { requireAgentSecret } from '@/portainer/views/endpoints/agentCommands';
 import { getAgentShortVersion } from '@/portainer/views/endpoints/helpers';
 
 import { ScriptFormValues, Platform } from './types';
@@ -9,7 +10,7 @@ type CommandGenerator = (
   edgeKey: string,
   properties: ScriptFormValues,
   edgeId?: string,
-  agentSecret?: string
+  agentSecretConfigured?: boolean
 ) => string;
 
 export type CommandTab = {
@@ -46,10 +47,14 @@ export const commandsTabs: Record<string, CommandTab> = {
   },
 } as const;
 
+function extraEnvVars(envVars: string) {
+  return envVars
+    .split(',')
+    .filter((s) => s && !/^\s*AGENT_SECRET\s*(=|$)/i.test(s));
+}
+
 function buildDockerEnvVars(envVars: string, defaultVars: string[]) {
-  const vars = defaultVars.concat(
-    envVars.split(',').filter((s) => s.length > 0)
-  );
+  const vars = defaultVars.concat(extraEnvVars(envVars));
 
   return vars.map((s) => `-e ${s}`).join(' \\\n  ');
 }
@@ -59,7 +64,7 @@ export function buildLinuxStandaloneCommand(
   edgeKey: string,
   properties: ScriptFormValues,
   edgeId?: string,
-  agentSecret?: string
+  agentSecretConfigured?: boolean
 ) {
   const { allowSelfSignedCertificates, edgeIdGenerator, envVars } = properties;
 
@@ -69,11 +74,11 @@ export function buildLinuxStandaloneCommand(
       edgeKey,
       allowSelfSignedCertificates,
       !edgeIdGenerator ? edgeId : undefined,
-      agentSecret
+      agentSecretConfigured
     )
   );
 
-  return `${
+  const command = `${
     edgeIdGenerator ? `PORTAINER_EDGE_ID=$(${edgeIdGenerator}) \n\n` : ''
   }\
 docker run -d \\
@@ -86,6 +91,7 @@ docker run -d \\
   --name portainer_edge_agent \\
   portainer/agent:${agentVersion}
   `;
+  return agentSecretConfigured ? requireAgentSecret(command) : command;
 }
 
 export function buildWindowsStandaloneCommand(
@@ -93,7 +99,7 @@ export function buildWindowsStandaloneCommand(
   edgeKey: string,
   properties: ScriptFormValues,
   edgeId?: string,
-  agentSecret?: string
+  agentSecretConfigured?: boolean
 ) {
   const { allowSelfSignedCertificates, edgeIdGenerator, envVars } = properties;
 
@@ -103,11 +109,11 @@ export function buildWindowsStandaloneCommand(
       edgeKey,
       allowSelfSignedCertificates,
       edgeIdGenerator ? '$Env:PORTAINER_EDGE_ID' : edgeId,
-      agentSecret
+      agentSecretConfigured
     )
   );
 
-  return `${
+  const command = `${
     edgeIdGenerator
       ? `$Env:PORTAINER_EDGE_ID = "@(${edgeIdGenerator})" \n\n`
       : ''
@@ -121,6 +127,7 @@ docker run -d \\
   --name portainer_edge_agent \\
   portainer/agent:${agentVersion}
   `;
+  return agentSecretConfigured ? requireAgentSecret(command, true) : command;
 }
 
 export function buildLinuxSwarmCommand(
@@ -128,7 +135,7 @@ export function buildLinuxSwarmCommand(
   edgeKey: string,
   properties: ScriptFormValues,
   edgeId?: string,
-  agentSecret?: string
+  agentSecretConfigured?: boolean
 ) {
   const { allowSelfSignedCertificates, edgeIdGenerator, envVars } = properties;
 
@@ -137,12 +144,12 @@ export function buildLinuxSwarmCommand(
       edgeKey,
       allowSelfSignedCertificates,
       !edgeIdGenerator ? edgeId : undefined,
-      agentSecret
+      agentSecretConfigured
     ),
     'AGENT_CLUSTER_ADDR=tasks.portainer_edge_agent',
   ]);
 
-  return `${
+  const command = `${
     edgeIdGenerator ? `PORTAINER_EDGE_ID=$(${edgeIdGenerator}) \n\n` : ''
   }\
 docker network create \\
@@ -161,6 +168,7 @@ docker service create \\
   --mount type=volume,src=portainer_agent_data,dst=/data \\
   portainer/agent:${agentVersion}
 `;
+  return agentSecretConfigured ? requireAgentSecret(command) : command;
 }
 
 export function buildWindowsSwarmCommand(
@@ -168,7 +176,7 @@ export function buildWindowsSwarmCommand(
   edgeKey: string,
   properties: ScriptFormValues,
   edgeId?: string,
-  agentSecret?: string
+  agentSecretConfigured?: boolean
 ) {
   const { allowSelfSignedCertificates, edgeIdGenerator, envVars } = properties;
 
@@ -177,12 +185,12 @@ export function buildWindowsSwarmCommand(
       edgeKey,
       allowSelfSignedCertificates,
       edgeIdGenerator ? '$Env:PORTAINER_EDGE_ID' : edgeId,
-      agentSecret
+      agentSecretConfigured
     ),
     'AGENT_CLUSTER_ADDR=tasks.portainer_edge_agent',
   ]);
 
-  return `${
+  const command = `${
     edgeIdGenerator
       ? `$Env:PORTAINER_EDGE_ID = "@(${edgeIdGenerator})" \n\n`
       : ''
@@ -202,6 +210,7 @@ docker service create \\
   --mount type=volume,src=portainer_agent_data,dst=C:\\data \\
   portainer/agent:${agentVersion}
 `;
+  return agentSecretConfigured ? requireAgentSecret(command, true) : command;
 }
 
 export function buildLinuxKubernetesCommand(
@@ -209,32 +218,35 @@ export function buildLinuxKubernetesCommand(
   edgeKey: string,
   properties: ScriptFormValues,
   edgeId?: string,
-  agentSecret?: string
+  agentSecretConfigured?: boolean
 ) {
   const { allowSelfSignedCertificates, edgeIdGenerator, envVars } = properties;
 
   const agentShortVersion = getAgentShortVersion(agentVersion);
-  const envVarsTrimmed = envVars.trim();
+  const envVarsTrimmed = extraEnvVars(envVars).join(',').trim();
   const idEnvVar = edgeIdGenerator
     ? `PORTAINER_EDGE_ID=$(${edgeIdGenerator}) \n\n`
     : '';
   const edgeIdVar = !edgeIdGenerator && edgeId ? edgeId : '$PORTAINER_EDGE_ID';
   const selfSigned = allowSelfSignedCertificates ? '1' : '0';
 
-  return `${idEnvVar}curl https://downloads.portainer.io/ee${agentShortVersion}/portainer-edge-agent-setup.sh | bash -s -- "${edgeIdVar}" "${edgeKey}" "${selfSigned}" "${agentSecret}" "${envVarsTrimmed}"`;
+  const command = `${idEnvVar}curl https://downloads.portainer.io/ee${agentShortVersion}/portainer-edge-agent-setup.sh | bash -s -- "${edgeIdVar}" "${edgeKey}" "${selfSigned}" "${
+    agentSecretConfigured ? '$AGENT_SECRET' : ''
+  }" "${envVarsTrimmed}"`;
+  return agentSecretConfigured ? requireAgentSecret(command) : command;
 }
 
 function buildDefaultEnvVars(
   edgeKey: string,
   allowSelfSignedCerts: boolean,
   edgeId = '$PORTAINER_EDGE_ID',
-  agentSecret = ''
+  agentSecretConfigured = false
 ) {
   return _.compact([
     'EDGE=1',
     `EDGE_ID=${edgeId}`,
     `EDGE_KEY=${edgeKey}`,
     `EDGE_INSECURE_POLL=${allowSelfSignedCerts ? 1 : 0}`,
-    agentSecret ? `AGENT_SECRET=${agentSecret}` : ``,
+    agentSecretConfigured ? 'AGENT_SECRET' : '',
   ]);
 }

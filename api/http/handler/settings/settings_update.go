@@ -14,6 +14,7 @@ import (
 	portainer "github.com/portainer/portainer/api"
 	"github.com/portainer/portainer/api/filesystem"
 	"github.com/portainer/portainer/api/internal/edge"
+	"github.com/portainer/portainer/api/oauth"
 )
 
 type settingsUpdatePayload struct {
@@ -98,7 +99,7 @@ func (payload *settingsUpdatePayload) Validate(r *http.Request) error {
 // @accept json
 // @produce json
 // @param body body settingsUpdatePayload true "New settings"
-// @success 200 {object} portainer.Settings "Success"
+// @success 200 {object} settingsResponse "Success"
 // @failure 400 "Invalid request"
 // @failure 500 "Server error"
 // @router /settings [put]
@@ -107,6 +108,24 @@ func (handler *Handler) settingsUpdate(w http.ResponseWriter, r *http.Request) *
 	err := request.DecodeAndValidateJSONPayload(r, &payload)
 	if err != nil {
 		return &httperror.HandlerError{http.StatusBadRequest, "Invalid request payload", err}
+	}
+	if payload.OAuthSettings != nil && payload.OAuthSettings.OAuthAutoMapTeamMemberships {
+		if _, err := oauth.MappedTeams(payload.OAuthSettings, nil); err != nil {
+			return &httperror.HandlerError{http.StatusBadRequest, "Invalid OAuth team membership settings", err}
+		}
+		teams, err := handler.DataStore.Team().Teams()
+		if err != nil {
+			return &httperror.HandlerError{http.StatusInternalServerError, "Unable to retrieve teams from the database", err}
+		}
+		knownTeams := make(map[portainer.TeamID]bool, len(teams))
+		for _, team := range teams {
+			knownTeams[team.ID] = true
+		}
+		for _, mapping := range payload.OAuthSettings.TeamMemberships.OAuthClaimMappings {
+			if !knownTeams[mapping.Team] {
+				return &httperror.HandlerError{http.StatusBadRequest, "Invalid OAuth team membership settings", errors.New("OAuth team mapping references an unknown team")}
+			}
+		}
 	}
 
 	settings, err := handler.DataStore.Settings().Settings()
@@ -243,7 +262,7 @@ func (handler *Handler) settingsUpdate(w http.ResponseWriter, r *http.Request) *
 		return &httperror.HandlerError{http.StatusInternalServerError, "Unable to persist settings changes inside the database", err}
 	}
 
-	return response.JSON(w, settings)
+	return response.JSON(w, generateSettingsResponse(*settings))
 }
 
 func (handler *Handler) updateSnapshotInterval(settings *portainer.Settings, snapshotInterval string) error {

@@ -40,7 +40,9 @@
                 </div>
                 <div class="form-group" ng-if="ctrl.formValues.HasQuota && ctrl.isAdmin && ctrl.isEditable && !ctrl.isQuotaValid()">
                   <span class="col-sm-12 text-warning small">
-                    <p> <i class="fa fa-exclamation-triangle" aria-hidden="true" style="margin-right: 2px"></i> At least a single limit must be set for the quota to be valid. </p>
+                    <p>
+                      <i class="fa fa-exclamation-triangle" aria-hidden="true" style="margin-right: 2px"></i> Set at least one valid resource limit or turn off resource assignment.
+                    </p>
                   </span>
                 </div>
                 <div ng-if="ctrl.formValues.HasQuota">
@@ -120,29 +122,8 @@
                     <!-- !cpu-limit-input -->
                   </div>
                 </div>
-                <!-- #region LOADBALANCERS -->
-                <div class="col-sm-12 form-section-title"> Load balancers </div>
+                <kubernetes-namespace-quotas ng-if="ctrl.isAdmin && ctrl.isEditable" form-values="ctrl.formValues"></kubernetes-namespace-quotas>
 
-                <div class="form-group">
-                  <span class="col-sm-12 text-muted small">
-                    <i class="fa fa-info-circle blue-icon" aria-hidden="true" style="margin-right: 2px"></i>
-                    You can set a quota on the amount of external load balancers that can be created inside this namespace. Set this quota to 0 to effectively disable the use of
-                    load balancers in this namespace.
-                  </span>
-                </div>
-                <div class="form-group">
-                  <div class="col-sm-12">
-                    <por-switch-field
-                      data-cy="'k8sNamespaceCreate-loadBalancerQuotaToggle'"
-                      label="'Load Balancer quota'"
-                      name="'k8s-resourcepool-Lbquota'"
-                      feature-id="ctrl.LBQuotaFeatureId"
-                      checked="ctrl.formValues.UseLoadBalancersQuota"
-                      on-change="(ctrl.onToggleLoadBalancersQuota)"
-                    ></por-switch-field>
-                  </div>
-                </div>
-                <!-- #endregion -->
                 <div ng-if="ctrl.isAdmin && ctrl.isEditable && ctrl.state.canUseIngress">
                   <div class="col-sm-12 form-section-title"> Ingresses </div>
                   <!-- #region INGRESSES -->
@@ -369,25 +350,6 @@
                     </div>
                   </div>
                 </div>
-                <!-- #endregion -->
-
-                <!-- #region STORAGES -->
-                <div class="col-sm-12 form-section-title"> Storage </div>
-
-                <div class="form-group">
-                  <span class="col-sm-12 text-muted small">
-                    <i class="fa fa-info-circle blue-icon" aria-hidden="true" style="margin-right: 2px"></i>
-                    Quotas can be set on each storage option to prevent users from exceeding a specific threshold when deploying applications. You can set a quota to 0 to
-                    effectively prevent the usage of a specific storage option inside this namespace.
-                  </span>
-                </div>
-                <div class="col-sm-12 form-section-title">
-                  <i class="fa fa-route" aria-hidden="true" style="margin-right: 2px"></i>
-                  standard
-                </div>
-
-                <storage-class-switch value="sc.Selected" name="sc.Name" on-change="(ctrl.onToggleStorageQuota)" authorization="K8sResourcePoolDetailsW"></storage-class-switch>
-
                 <!-- #endregion -->
 
                 <!-- summary -->

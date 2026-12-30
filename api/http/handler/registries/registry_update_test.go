@@ -87,3 +87,44 @@ func delete_TestHandler_registryUpdate(t *testing.T) {
 	assert.Equal(t, *payload.Password, updatedRegistry.Password)
 
 }
+
+func TestCustomRegistryURLChangeRequiresFreshCredentials(t *testing.T) {
+	for _, tt := range []struct {
+		payload string
+		code    int
+		auth    bool
+	}{
+		{`{"URL":"new.example"}`, 400, false},
+		{`{"URL":"new.example","Authentication":true,"Username":"new","Password":""}`, 400, false},
+		{`{"URL":"new.example","Authentication":false}`, 200, false},
+		{`{"URL":"new.example","Authentication":true,"Username":"new","Password":"fresh"}`, 200, true},
+	} {
+		reg := portainer.Registry{Type: portainer.CustomRegistry, ID: 5, URL: "old.example", Authentication: true, Username: "old", Password: "old-pass", AccessToken: "old-token", ManagementConfiguration: &portainer.RegistryManagementConfiguration{Password: "old-management"}}
+		h := newHandler(nil)
+		h.initRouter(TestBouncer{})
+		saved := false
+		h.DataStore = registryResponseStore{service: registryResponseService{registry: reg, testRegistryService: &testRegistryService{
+			getRegistry: func(portainer.RegistryID) (*portainer.Registry, error) { copy := reg; return &copy, nil },
+			updateRegistry: func(_ portainer.RegistryID, r *portainer.Registry) error {
+				saved = true
+				assert.Nil(t, r.ManagementConfiguration)
+				assert.Empty(t, r.AccessToken)
+				assert.Equal(t, tt.auth, r.Authentication)
+				if tt.auth {
+					assert.Equal(t, "new", r.Username)
+					assert.Equal(t, "fresh", r.Password)
+				} else {
+					assert.Empty(t, r.Username)
+					assert.Empty(t, r.Password)
+				}
+				return nil
+			},
+		}}}
+		r := httptest.NewRequest(http.MethodPut, "/registries/5", bytes.NewBufferString(tt.payload))
+		r = r.WithContext(security.StoreRestrictedRequestContext(r, &security.RestrictedRequestContext{IsAdmin: true}))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		assert.Equal(t, tt.code, w.Code)
+		assert.Equal(t, tt.code == 200, saved)
+	}
+}

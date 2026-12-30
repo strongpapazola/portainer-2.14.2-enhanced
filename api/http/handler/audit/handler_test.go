@@ -15,6 +15,7 @@ import (
 )
 
 func TestAuditAccessAndExport(t *testing.T) {
+	t.Setenv("PORTAINER_AUDIT_RETENTION_DAYS", "30")
 	_, store, cleanup := datastore.MustNewTestStore(true, false)
 	defer cleanup()
 	user := &portainer.User{Username: "admin", Role: portainer.AdministratorRole}
@@ -24,7 +25,7 @@ func TestAuditAccessAndExport(t *testing.T) {
 	token, err := jwtService.GenerateToken(&portainer.TokenData{ID: user.ID, Role: user.Role, Username: user.Username})
 	require.NoError(t, err)
 	b := security.NewRequestBouncer(store, jwtService, nil)
-	handler := security.AuditRequests(http.StripPrefix("/api", NewHandler(b, store)), store.AuditLog())
+	handler := security.AuditRequests(http.StripPrefix("/api", NewHandler(b, store)), store.AuditLog(), nil)
 	for _, event := range []portainer.AuditLog{
 		{Username: "test", Action: "login", Status: 422},
 		{Username: "=formula", Action: "login", Status: 200, Success: true},
@@ -45,6 +46,8 @@ func TestAuditAccessAndExport(t *testing.T) {
 	var data listResponse
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &data))
 	require.Equal(t, 2, data.TotalCount)
+	require.Equal(t, 30, data.RetentionDays)
+	require.NotContains(t, response.Body.String(), "loki")
 	require.Len(t, data.Logs, 1)
 	require.Equal(t, "=formula", data.Logs[0].Username)
 	require.Contains(t, get("type=auth&page=2&limit=1").Body.String(), "test")

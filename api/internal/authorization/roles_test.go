@@ -50,3 +50,54 @@ func TestCustomIntersectionAndLegacyNamespaces(t *testing.T) {
 	require.Equal(t, ReadOnly, c.NamespaceRoles(c[ReadOnly], policies, false, 7, teams)["test"].ID)
 	require.True(t, c[1001].Authorizations[KubernetesScale])
 }
+
+func TestCustomKubernetesActionIntersection(t *testing.T) {
+	c := Builtins()
+	first, err := c.CustomRole(1001, "creator", "", []portainer.Authorization{KubernetesWorkloadCreate, KubernetesWorkloadEdit})
+	require.NoError(t, err)
+	second, err := c.CustomRole(1002, "editor", "", []portainer.Authorization{KubernetesWorkloadEdit, KubernetesPodExec})
+	require.NoError(t, err)
+
+	combined := Intersect(first, second)
+	require.False(t, combined.Authorizations[KubernetesWorkloadCreate])
+	require.True(t, combined.Authorizations[KubernetesWorkloadEdit])
+	require.False(t, combined.Authorizations[KubernetesPodExec])
+}
+
+func TestKubernetesActionCatalogAndNamespaceCaps(t *testing.T) {
+	c := Builtins()
+	actions := []portainer.Authorization{KubernetesWorkloadCreate, KubernetesWorkloadEdit, KubernetesWorkloadDelete, KubernetesWorkloadRestart, KubernetesPodExec}
+	for _, op := range actions {
+		for _, id := range []portainer.RoleID{ReadOnly, Helpdesk, Operator, Standard, EnvironmentAdmin} {
+			require.Equal(t, !Restricted(id), c[id].Authorizations[op])
+		}
+		_, err := c.CustomRole(1001, "duplicate", "", []portainer.Authorization{op, op})
+		require.Error(t, err)
+	}
+	var err error
+	c[1001], err = c.CustomRole(1001, "all", "", actions)
+	require.NoError(t, err)
+	c[1002], err = c.CustomRole(1002, "on-call", "", []portainer.Authorization{KubernetesWorkloadRestart, KubernetesPodExec})
+	require.NoError(t, err)
+	c[1003], err = c.CustomRole(1003, "maintainer", "", []portainer.Authorization{KubernetesWorkloadEdit, KubernetesWorkloadRestart})
+	require.NoError(t, err)
+	teamPolicy := portainer.K8sNamespaceAccessPolicy{TeamAccessPolicies: portainer.TeamAccessPolicies{1: {RoleID: 1002}, 2: {RoleID: 1003}}}
+	policies := map[string]portainer.K8sNamespaceAccessPolicy{
+		"dev": teamPolicy, "portainer": teamPolicy, "invalid/name": teamPolicy,
+		"prod": {UserAccessPolicies: portainer.UserAccessPolicies{7: {RoleID: 1001}}},
+	}
+	for _, teams := range [][]portainer.TeamMembership{{{TeamID: 1}, {TeamID: 2}}, {{TeamID: 2}, {TeamID: 1}}} {
+		roles := c.NamespaceRoles(c[1002], policies, true, 7, teams)
+		require.Equal(t, []portainer.Authorization{KubernetesWorkloadRestart}, roles["dev"].Actions)
+		require.False(t, roles["dev"].Authorizations[KubernetesPodExec])
+		require.False(t, roles["dev"].Authorizations[KubernetesWorkloadEdit])
+		require.True(t, roles["dev"].Authorizations[KubernetesWorkloadRestart])
+		require.ElementsMatch(t, c[1002].Actions, roles["prod"].Actions)
+		require.NotContains(t, roles, "invalid/name")
+		require.NotContains(t, roles, "portainer")
+		require.NotContains(t, roles, "default")
+		require.Empty(t, Intersect(c[Operator], c[1001]).Actions)
+	}
+	require.Equal(t, actions, c[1001].Actions)
+	require.True(t, c[1002].Authorizations[KubernetesPodExec])
+}

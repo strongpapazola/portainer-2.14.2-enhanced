@@ -1,4 +1,3 @@
-import _ from 'lodash-es';
 import { RegistryTypes } from 'Portainer/models/registryTypes';
 
 class EndpointRegistriesController {
@@ -18,7 +17,7 @@ class EndpointRegistriesController {
   }
 
   canBrowse(item) {
-    return !_.includes([RegistryTypes.ANONYMOUS, RegistryTypes.DOCKERHUB, RegistryTypes.QUAY], item.Type);
+    return item.Type === RegistryTypes.CUSTOM;
   }
 
   getRegistries() {
