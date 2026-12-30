@@ -55,7 +55,7 @@ export default class AccessViewerController {
 
   findLowestRole(policies) {
     const ranked = _.orderBy(policies, ['RolePriority', 'RoleId'], ['desc', 'asc']);
-    if (ranked.length > 1 && this.roles[ranked[0].RoleId]?.Custom) {
+    if (ranked.length > 1 && this.roles[ranked[0].RoleId] && this.roles[ranked[0].RoleId].Custom) {
       return {
         ...ranked[0],
         RoleName: ranked.map((policy) => policy.RoleName).join(' & ') + ' (shared permissions)',
